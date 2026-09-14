@@ -141,6 +141,13 @@ addColumnIfMissing("accounts", "payment_date", "payment_date TEXT");
 // user renamed/recategorized a recurring stream — freeze those fields on sync
 addColumnIfMissing("income_streams", "user_override", "user_override INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("outflow_streams", "user_override", "user_override INTEGER NOT NULL DEFAULT 0");
+// user dismissed a mis-detected recurring stream — stays hidden across syncs
+addColumnIfMissing("income_streams", "dismissed", "dismissed INTEGER NOT NULL DEFAULT 0");
+addColumnIfMissing("outflow_streams", "dismissed", "dismissed INTEGER NOT NULL DEFAULT 0");
+
+// two-level category hierarchy: a leaf's parent is its group (e.g. "Nanny" →
+// "Sasha", "Rent/mortgage" → "Home"). NULL parent = an ungrouped leaf.
+addColumnIfMissing("categories", "parent", "parent TEXT");
 
 // Balance history so accounts can be tracked over time; payments ledger records
 // each credit-card payment made (for the monthly progress chart).
@@ -187,6 +194,57 @@ const BUILTIN_CATEGORIES = [
 {
   const ins = db.prepare("INSERT OR IGNORE INTO categories (name, builtin, position) VALUES (?, 1, ?)");
   BUILTIN_CATEGORIES.forEach((name, i) => ins.run(name, i));
+}
+
+// ----- Category → subcategory taxonomy (imported from the household budget) -----
+// A group (e.g. "Home") has subcategory leaves ("Rent/mortgage", "Cleaners"…).
+// Transactions are tagged at the leaf; a group's total rolls up its leaves.
+// Idempotent: adds any missing leaf and (re)files it under its group, without
+// ever rewriting a transaction. Existing flat categories are rolled up too, so
+// history keeps its labels and still lands under the right group.
+// Leaf names are globally unique (a transaction stores one category string), so
+// sheet leaves that repeat or clash with a group name are given distinct names.
+const CATEGORY_TAXONOMY = {
+  Home:           ["Rent/mortgage", "Property taxes", "Cleaners", "Landscape", "Garden maintenance", "Furniture", "Home furnishings", "Home supplies", "Home improvements"],
+  Sasha:          ["Nanny", "School", "Camps", "Kids activities", "Kids medical", "Kids clothing", "Roth IRA"],
+  Everyday:       ["Groceries", "Restaurants", "Personal supplies", "Clothes", "Laundry/dry cleaning", "Hair/beauty", "Subscriptions"],
+  Transportation: ["Car insurance", "Car payments", "Car repairs", "Registration/license", "Tesla Subscription", "Public transit"],
+  Education:      ["Tuition", "School books", "Music lessons"],
+  Entertainment:  ["Concerts/shows", "Games", "Hobbies", "Movies", "Music", "Outdoor activities", "Photography", "Sports", "Theater/plays", "A/V equipment"],
+  Gifts:          ["Gifts", "Charitable donations"],
+  "Health/medical": ["Doctors/dental/vision", "Specialty care", "Pharmacy", "Emergency care"],
+  Insurance:      ["Auto insurance", "Health insurance", "Home insurance", "Life insurance"],
+  Dog:            ["Dog food", "Dog vet/medical", "Dog walker", "Dog supplies"],
+  Technology:     ["Domains & hosting", "Online services", "Hardware", "Software"],
+  Travel:         ["Airfare", "Hotels", "Travel food", "Travel transport", "Travel entertainment"],
+  Debt:           ["Credit card payments", "Cost of debt", "Affirm", "Taxes (federal)", "Taxes (state)"],
+  Income:         ["Paycheck Abhi", "Paycheck Rachana", "Bonus Abhi", "Bonus Rachana", "GOOG stock", "UKG stock", "Amazon Bonus", "FSA Reimbursement", "Funds from India", "Crypto", "Severance", "Unemployment", "Signing bonus"],
+};
+// Roll existing flat categories up under a group so old-tagged history reports
+// correctly without touching any transaction. Left = existing leaf, right = group.
+// (Groceries/Subscriptions match a taxonomy leaf by name and are filed there.)
+const CATEGORY_ALIASES = {
+  Dining: "Everyday", Shopping: "Everyday",
+  Housing: "Home", Utilities: "Home",
+  Transport: "Transportation",
+  Childcare: "Sasha",
+  Health: "Health/medical",
+  Entertainment: "Entertainment", // self-named group; leaf sits inside it
+  Travel: "Travel",
+  Income: "Income",
+  // "Transfer" intentionally left ungrouped.
+};
+{
+  const insLeaf = db.prepare("INSERT OR IGNORE INTO categories (name, builtin, position, parent) VALUES (?, 1, ?, ?)");
+  const setParent = db.prepare("UPDATE categories SET parent = ? WHERE name = ? AND (parent IS NULL OR parent = '')");
+  let pos = 100; // keep taxonomy leaves after the original built-ins
+  for (const [group, leaves] of Object.entries(CATEGORY_TAXONOMY)) {
+    for (const leaf of leaves) {
+      insLeaf.run(leaf, pos++, group);
+      setParent.run(group, leaf); // file an existing same-named leaf under its group
+    }
+  }
+  for (const [leaf, group] of Object.entries(CATEGORY_ALIASES)) setParent.run(group, leaf);
 }
 
 // ----- First-run seeding (idempotent, opt-in) -----
@@ -290,18 +348,28 @@ const toOutflow = (r) => ({
 export function getState() {
   const accounts = db.prepare("SELECT * FROM accounts").all().map(toAccount);
   const transactions = db.prepare("SELECT * FROM transactions ORDER BY date DESC").all().map(toTransaction);
-  const income = db.prepare("SELECT * FROM income_streams").all().map(toIncome);
-  const outflows = db.prepare("SELECT * FROM outflow_streams").all().map(toOutflow);
+  const income = db.prepare("SELECT * FROM income_streams WHERE dismissed = 0").all().map(toIncome);
+  const outflows = db.prepare("SELECT * FROM outflow_streams WHERE dismissed = 0").all().map(toOutflow);
   const budgetRows = db.prepare("SELECT * FROM budgets").all();
   const budgets = Object.fromEntries(budgetRows.map((b) => [b.category, b.amount]));
-  const categories = db
-    .prepare("SELECT name FROM categories ORDER BY builtin DESC, (position IS NULL), position ASC, name ASC")
-    .all()
-    .map((r) => r.name);
+  const catRows = db
+    .prepare("SELECT name, parent FROM categories ORDER BY builtin DESC, (position IS NULL), position ASC, name ASC")
+    .all();
+  const categories = catRows.map((r) => r.name);
+  // Two-level tree: groups (ordered by first appearance) → their leaf subcategories.
+  const catParents = Object.fromEntries(catRows.map((r) => [r.name, r.parent ?? null]));
+  const groupOrder = [];
+  const groupMap = new Map();
+  for (const r of catRows) {
+    const g = r.parent || "Ungrouped";
+    if (!groupMap.has(g)) { groupMap.set(g, []); groupOrder.push(g); }
+    groupMap.get(g).push(r.name);
+  }
+  const categoryTree = groupOrder.map((group) => ({ group, subcategories: groupMap.get(group) }));
   const snapRow = db.prepare("SELECT value FROM meta WHERE key = 'funding_snapshot'").get();
   const fundingSnapshot = snapRow ? Number(snapRow.value) : null;
   const plannedItems = getPlannedItems();
-  return { accounts, transactions, income, outflows, budgets, categories, fundingSnapshot, plannedItems };
+  return { accounts, transactions, income, outflows, budgets, categories, categoryTree, catParents, fundingSnapshot, plannedItems };
 }
 
 // ----- Planned cash-flow adjustments -----
@@ -399,13 +467,25 @@ const fmtUsd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 // Add a custom category (idempotent, case-insensitive de-dup). Returns the
 // canonical stored name.
-export function addCategory(name) {
+export function addCategory(name, parent = null) {
   const clean = String(name || "").trim();
   if (!clean) throw new Error("category name required");
+  const group = parent ? String(parent).trim() || null : null;
   const existing = db.prepare("SELECT name FROM categories WHERE name = ? COLLATE NOCASE").get(clean);
-  if (existing) return existing.name;
-  db.prepare("INSERT INTO categories (name, builtin, position) VALUES (?, 0, NULL)").run(clean);
+  if (existing) {
+    if (group) db.prepare("UPDATE categories SET parent = ? WHERE name = ?").run(group, existing.name);
+    return existing.name;
+  }
+  // place new leaves after everything else so they sort to the end of their group
+  const maxPos = db.prepare("SELECT MAX(position) AS m FROM categories").get()?.m ?? 0;
+  db.prepare("INSERT INTO categories (name, builtin, position, parent) VALUES (?, 0, ?, ?)").run(clean, (maxPos || 0) + 1, group);
   return clean;
+}
+
+// Move a leaf under a different group (or to top level with parent = null).
+export function setCategoryParent(name, parent) {
+  const group = parent ? String(parent).trim() || null : null;
+  return db.prepare("UPDATE categories SET parent = ? WHERE name = ?").run(group, name).changes > 0;
 }
 
 // ----- Mutations (mirror the store actions) -----
@@ -460,6 +540,14 @@ export function updateIncomeStream(id, { source, kind } = {}) {
   sets.push("user_override = 1");
   vals.push(id);
   return db.prepare(`UPDATE income_streams SET ${sets.join(", ")} WHERE id = ?`).run(...vals).changes > 0;
+}
+
+// Dismiss a mis-detected recurring stream (soft delete; won't return on sync).
+export function dismissIncomeStream(id) {
+  return db.prepare("UPDATE income_streams SET dismissed = 1 WHERE id = ?").run(id).changes > 0;
+}
+export function dismissOutflowStream(id) {
+  return db.prepare("UPDATE outflow_streams SET dismissed = 1 WHERE id = ?").run(id).changes > 0;
 }
 
 // Rename / recategorize a recurring bill (sticks across Plaid syncs).

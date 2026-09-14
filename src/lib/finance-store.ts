@@ -17,7 +17,7 @@ import {
   seedIncome, seedOutflows, seedBudgets,
   type IncomeStream, type OutflowStream, type PlannedItem,
 } from "./cashflow-data";
-import { api } from "./api";
+import { api, type CategoryGroup } from "./api";
 import { toast } from "sonner";
 
 export type { Account } from "./finance-data";
@@ -42,6 +42,10 @@ type State = {
   budgets: Record<Category, number>;
   /** all selectable categories (built-in + user-added custom ones) */
   categories: Category[];
+  /** two-level hierarchy: each group with its leaf subcategories */
+  categoryTree: CategoryGroup[];
+  /** leaf → parent group (null = ungrouped) */
+  catParents: Record<string, string | null>;
   /** frozen checking balance the payment allocation draws from (null = use live) */
   fundingSnapshot: number | null;
   /** forward-looking one-off / seasonal cash-flow adjustments */
@@ -51,8 +55,10 @@ type State = {
   hydrate: () => Promise<void>;
   sync: () => Promise<void>;
   recategorize: (id: string, category: Category) => void;
-  /** add a custom category; returns the canonical name to use */
-  addCategory: (name: string) => Category;
+  /** add a custom category (optionally under a group); returns the canonical name */
+  addCategory: (name: string, parent?: string | null) => Category;
+  /** move a subcategory under a different group (null = top level) */
+  setCategoryParent: (name: string, parent: string | null) => void;
   addInstitution: (institutionName: string, newAccounts: Account[], newTx: Transaction[]) => void;
   setBudget: (category: Category, amount: number) => void;
   toggleIncome: (id: string) => void;
@@ -61,6 +67,9 @@ type State = {
   updateIncomeStream: (id: string, patch: { source?: string; kind?: IncomeStream["kind"] }) => void;
   /** rename / recategorize a recurring bill (persists across syncs) */
   updateOutflowStream: (id: string, patch: { name?: string; category?: string; kind?: OutflowStream["kind"] }) => void;
+  /** dismiss a mis-detected recurring income/bill (stays hidden across syncs) */
+  removeIncomeStream: (id: string) => void;
+  removeOutflowStream: (id: string) => void;
   /** patch liability fields on an account (Liabilities page) */
   updateLiability: (id: string, patch: LiabilityPatch) => void;
   /** freeze the checking snapshot; omit value to capture the live balance */
@@ -89,6 +98,19 @@ const initialBudgets = Object.fromEntries(
   seedBudgets.map((b) => [b.category, b.baseline])
 ) as Record<Category, number>;
 
+// Rebuild the group→subcategory tree from a leaf→parent map, preserving the
+// order in which leaves (and thus their groups) first appear.
+function buildTree(catParents: Record<string, string | null>, categories: string[]): CategoryGroup[] {
+  const order: string[] = [];
+  const map = new Map<string, string[]>();
+  for (const leaf of categories) {
+    const g = catParents[leaf] || "Ungrouped";
+    if (!map.has(g)) { map.set(g, []); order.push(g); }
+    map.get(g)!.push(leaf);
+  }
+  return order.map((group) => ({ group, subcategories: map.get(group)! }));
+}
+
 // Fire-and-forget persistence: keep the optimistic UI, surface failures.
 function persist(p: Promise<unknown>, label: string) {
   p.catch((e) => {
@@ -105,6 +127,8 @@ export const useFinanceStore = create<State>((set, get) => ({
   outflows: seedOutflows,
   budgets: initialBudgets,
   categories: [...DEFAULT_CATEGORIES],
+  categoryTree: [],
+  catParents: {},
   fundingSnapshot: seedAccounts.find((a) => a.isFunding)?.balance ?? null,
   plannedItems: [],
   hydrated: false,
@@ -119,6 +143,8 @@ export const useFinanceStore = create<State>((set, get) => ({
         outflows: state.outflows,
         budgets: state.budgets,
         categories: state.categories?.length ? state.categories : [...DEFAULT_CATEGORIES],
+        categoryTree: state.categoryTree ?? [],
+        catParents: state.catParents ?? {},
         fundingSnapshot: state.fundingSnapshot ?? null,
         plannedItems: state.plannedItems ?? [],
         hydrated: true,
@@ -142,14 +168,29 @@ export const useFinanceStore = create<State>((set, get) => ({
     }));
     persist(api.recategorize(id, category), "recategorize");
   },
-  addCategory: (name) => {
+  addCategory: (name, parent = null) => {
     const clean = name.trim();
     if (!clean) return clean;
+    const group = parent?.trim() || null;
     const existing = get().categories.find((c) => c.toLowerCase() === clean.toLowerCase());
-    if (existing) return existing;
-    set((s) => ({ categories: [...s.categories, clean] }));
-    persist(api.addCategory(clean), "addCategory");
+    if (existing) {
+      if (group) get().setCategoryParent(existing, group);
+      return existing;
+    }
+    set((s) => {
+      const catParents = { ...s.catParents, [clean]: group };
+      return { categories: [...s.categories, clean], catParents, categoryTree: buildTree(catParents, [...s.categories, clean]) };
+    });
+    persist(api.addCategory(clean, group), "addCategory");
     return clean;
+  },
+  setCategoryParent: (name, parent) => {
+    const group = parent?.trim() || null;
+    set((s) => {
+      const catParents = { ...s.catParents, [name]: group };
+      return { catParents, categoryTree: buildTree(catParents, s.categories) };
+    });
+    persist(api.setCategoryParent(name, group), "setCategoryParent");
   },
   addInstitution: (institutionName, newAccounts, newTx) => {
     set((s) => ({
@@ -179,6 +220,14 @@ export const useFinanceStore = create<State>((set, get) => ({
   updateOutflowStream: (id, patch) => {
     set((s) => ({ outflows: s.outflows.map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
     persist(api.updateOutflowStream(id, patch), "updateOutflowStream");
+  },
+  removeIncomeStream: (id) => {
+    set((s) => ({ income: s.income.filter((i) => i.id !== id) }));
+    persist(api.deleteIncomeStream(id), "removeIncomeStream");
+  },
+  removeOutflowStream: (id) => {
+    set((s) => ({ outflows: s.outflows.filter((o) => o.id !== id) }));
+    persist(api.deleteOutflowStream(id), "removeOutflowStream");
   },
   updateLiability: (id, patch) => {
     set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));

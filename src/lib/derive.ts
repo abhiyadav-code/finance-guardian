@@ -484,6 +484,26 @@ export function monthBreakdown(
   return { income: toArr(inc), expenses: toArr(exp) };
 }
 
+// ----- Match a recurring stream to its historical transactions (by name) -----
+
+const STREAM_NOISE = new Set([
+  "des", "id", "payment", "payments", "pmt", "xfer", "transfer", "inst", "indn",
+  "co", "llc", "inc", "the", "dirdep", "ach", "autopay", "recurring", "dep",
+  "web", "pos", "ppd", "ccd", "bill", "online", "ins", "corp", "usa",
+]);
+const sigTokens = (s: string): string[] =>
+  (s || "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 1 && !STREAM_NOISE.has(t) && !/^x+$/.test(t) && !/^\d+$/.test(t));
+
+/** Best-effort match of a stream's transactions by shared leading name token. */
+export function matchStreamTransactions(name: string, transactions: Transaction[]): Transaction[] {
+  const key = sigTokens(name)[0];
+  if (!key) return [];
+  return transactions
+    .filter((t) => { const tt = sigTokens(t.merchant); return tt[0] === key || tt.includes(key); })
+    .sort((a, b) => +new Date(b.date) - +new Date(a.date));
+}
+
 // ----- Bill due dates: what's overdue / due soon (priority pager) -----
 
 const DAY_MS = 86_400_000;

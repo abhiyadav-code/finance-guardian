@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   deriveSummary, deriveLiabilities, deriveLoans, deriveDueSchedule, deriveMonthlyForecast,
-  dedupeAccounts, owedOf,
+  dedupeAccounts, owedOf, matchStreamTransactions,
 } from "./derive";
 import type { Account, Transaction } from "./finance-data";
 import type { IncomeStream, OutflowStream, PlannedItem } from "./cashflow-data";
@@ -280,5 +280,31 @@ describe("deriveLoans (installment only)", () => {
     const stuck = acct({ id: "stuck", type: "loan", balance: -10_000, debtClass: "installment", apr: 0.2, payment: 100 });
     const v = deriveLoans([stuck]);
     expect(v.loans[0].payoffMonths).toBeNull();
+  });
+});
+
+describe("matchStreamTransactions", () => {
+  const mk = (merchant: string, date = "2026-01-01T00:00:00Z"): Transaction =>
+    ({ id: `t${Math.random()}`, date, merchant, amount: -50, category: "Subscriptions", account: "a", confidence: 1, essential: false });
+
+  it("matches on the leading significant token, ignoring noise words", () => {
+    const txs = [
+      mk("TD BANK DES:PAYMENT ID:ABHIMANYU YADAV INDN"),
+      mk("TD Bank mortgage"),
+      mk("Chase Sapphire"),
+    ];
+    const out = matchStreamTransactions("TD BANK DES:PAYMENT ID:ABHIMANYU YADAV INDN", txs);
+    expect(out).toHaveLength(2);
+    expect(out.every((t) => t.merchant.toLowerCase().startsWith("td"))).toBe(true);
+  });
+
+  it("returns newest first", () => {
+    const txs = [mk("Upgrade Inc", "2026-01-01T00:00:00Z"), mk("Upgrade", "2026-05-01T00:00:00Z")];
+    const out = matchStreamTransactions("Upgrade", txs);
+    expect(out[0].date).toBe("2026-05-01T00:00:00Z");
+  });
+
+  it("returns nothing when the name is all noise", () => {
+    expect(matchStreamTransactions("ACH PAYMENT ID", [mk("Netflix")])).toHaveLength(0);
   });
 });

@@ -79,9 +79,17 @@ api.post("/budgets", wrap((req, res) => {
 api.post("/budgets/generate", wrap((_req, res) => res.json({ created: plaid.generateBudgets() })));
 
 api.post("/categories", wrap((req, res) => {
-  const { name } = req.body ?? {};
+  const { name, parent } = req.body ?? {};
   if (!name || !String(name).trim()) return res.status(400).json({ error: "name required" });
-  res.json({ name: store.addCategory(name) });
+  res.json({ name: store.addCategory(name, parent ?? null) });
+}));
+
+// Re-file a leaf under a different group (parent === null → top level).
+api.patch("/categories/:name", wrap((req, res) => {
+  const { parent } = req.body ?? {};
+  const ok = store.setCategoryParent(decodeURIComponent(req.params.name), parent ?? null);
+  if (!ok) return res.status(404).json({ error: "category not found" });
+  res.json({ ok: true });
 }));
 
 api.delete("/categories/:name", wrap((req, res) => {
@@ -207,6 +215,14 @@ api.patch("/income/:id", wrap((req, res) => {
 }));
 api.patch("/outflows/:id", wrap((req, res) => {
   if (!store.updateOutflowStream(req.params.id, req.body ?? {})) return res.status(404).json({ error: "stream not found" });
+  ok(res);
+}));
+api.delete("/income/:id", wrap((req, res) => {
+  if (!store.dismissIncomeStream(req.params.id)) return res.status(404).json({ error: "stream not found" });
+  ok(res);
+}));
+api.delete("/outflows/:id", wrap((req, res) => {
+  if (!store.dismissOutflowStream(req.params.id)) return res.status(404).json({ error: "stream not found" });
   ok(res);
 }));
 

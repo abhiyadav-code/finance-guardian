@@ -212,15 +212,18 @@ function CategoryTag({
   onChange: (next: string) => void;
 }) {
   const categories = useFinanceStore((s) => s.categories);
+  const categoryTree = useFinanceStore((s) => s.categoryTree);
   const addCategory = useFinanceStore((s) => s.addCategory);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const lowConf = !userOverride && confidence < 0.85;
 
   const trimmed = query.trim();
-  const filtered = trimmed
-    ? categories.filter((c) => c.toLowerCase().includes(trimmed.toLowerCase()))
-    : categories;
+  const match = (c: string) => !trimmed || c.toLowerCase().includes(trimmed.toLowerCase());
+  // Group matches like the Budget page so a long list stays scannable.
+  const sections = (categoryTree.length ? categoryTree : [{ group: "Categories", subcategories: categories }])
+    .map((g) => ({ group: g.group, items: g.subcategories.filter(match) }))
+    .filter((g) => g.items.length > 0);
   const exactExists = categories.some((c) => c.toLowerCase() === trimmed.toLowerCase());
 
   const choose = (c: string) => {
@@ -266,16 +269,20 @@ function CategoryTag({
           />
         </div>
         <ul className="max-h-56 overflow-y-auto">
-          {filtered.map((c) => (
-            <li key={c}>
-              <button
-                onClick={() => choose(c)}
-                className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary
-                  ${c === category ? "text-primary" : ""}`}
-              >
-                <span>{c}</span>
-                {c === category && <Check className="h-3.5 w-3.5" />}
-              </button>
+          {sections.map((sec) => (
+            <li key={sec.group}>
+              <p className="px-2 pb-0.5 pt-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{sec.group}</p>
+              {sec.items.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => choose(c)}
+                  className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary
+                    ${c === category ? "text-primary" : ""}`}
+                >
+                  <span>{c}</span>
+                  {c === category && <Check className="h-3.5 w-3.5" />}
+                </button>
+              ))}
             </li>
           ))}
         </ul>

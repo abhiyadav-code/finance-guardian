@@ -47,9 +47,15 @@ export type AppState = {
   outflows: import("./cashflow-data").OutflowStream[];
   budgets: Record<Category, number>;
   categories: Category[];
+  /** two-level hierarchy: each group with its leaf subcategories */
+  categoryTree?: { group: string; subcategories: string[] }[];
+  /** leaf → parent group (null = ungrouped) */
+  catParents?: Record<string, string | null>;
   fundingSnapshot: number | null;
   plannedItems: import("./cashflow-data").PlannedItem[];
 };
+
+export type CategoryGroup = { group: string; subcategories: string[] };
 
 export type BudgetSuggestion = { category: string; current: number; suggested: number; monthlySaving: number; rationale: string };
 
@@ -58,11 +64,14 @@ export type Api = {
   recategorize: (id: string, category: Category) => Promise<unknown>;
   addInstitution: (institutionName: string, accounts: Account[], transactions: Transaction[]) => Promise<unknown>;
   setBudget: (category: Category, amount: number) => Promise<unknown>;
-  addCategory: (name: string) => Promise<unknown>;
+  addCategory: (name: string, parent?: string | null) => Promise<unknown>;
+  setCategoryParent: (name: string, parent: string | null) => Promise<unknown>;
   toggleIncome: (id: string) => Promise<unknown>;
   setIncomeAmount: (id: string, amount: number) => Promise<unknown>;
   updateIncomeStream: (id: string, patch: { source?: string; kind?: string }) => Promise<unknown>;
   updateOutflowStream: (id: string, patch: { name?: string; category?: string; kind?: string }) => Promise<unknown>;
+  deleteIncomeStream: (id: string) => Promise<unknown>;
+  deleteOutflowStream: (id: string) => Promise<unknown>;
   updateLiability: (id: string, patch: LiabilityPatch) => Promise<unknown>;
   setFundingSnapshot: (value?: number) => Promise<{ fundingSnapshot: number }>;
   setFundingAccount: (accountId: string) => Promise<unknown>;
@@ -99,12 +108,15 @@ const liveApi: Api = {
     req("POST", "/institutions", { institutionName, accounts, transactions }),
   setBudget: (category, amount) =>
     req("POST", "/budgets", { category, amount }),
-  addCategory: (name) => req("POST", "/categories", { name }),
+  addCategory: (name, parent = null) => req("POST", "/categories", { name, parent }),
+  setCategoryParent: (name, parent) => req("PATCH", `/categories/${encodeURIComponent(name)}`, { parent }),
   toggleIncome: (id) => req("POST", `/income/${id}/toggle`),
   setIncomeAmount: (id, amount) =>
     req("POST", `/income/${id}/amount`, { amount }),
   updateIncomeStream: (id, patch) => req("PATCH", `/income/${id}`, patch),
   updateOutflowStream: (id, patch) => req("PATCH", `/outflows/${id}`, patch),
+  deleteIncomeStream: (id) => req("DELETE", `/income/${id}`),
+  deleteOutflowStream: (id) => req("DELETE", `/outflows/${id}`),
   updateLiability: (id, patch) => req("PATCH", `/accounts/${id}/liability`, patch),
   setFundingSnapshot: (value) => req("POST", "/liabilities/snapshot", { value }),
   setFundingAccount: (accountId) => req("POST", "/liabilities/funding", { accountId }),
@@ -144,6 +156,16 @@ function demoState(): AppState {
       demoBudgets.map((b) => [b.category, b.baseline])
     ) as Record<Category, number>,
     categories: [...DEFAULT_CATEGORIES],
+    categoryTree: [
+      { group: "Home", subcategories: ["Housing", "Utilities"] },
+      { group: "Everyday", subcategories: ["Groceries", "Dining", "Shopping", "Subscriptions"] },
+      { group: "Transportation", subcategories: ["Transport"] },
+      { group: "Sasha", subcategories: ["Childcare"] },
+      { group: "Health/medical", subcategories: ["Health"] },
+      { group: "Entertainment", subcategories: ["Entertainment"] },
+      { group: "Travel", subcategories: ["Travel"] },
+      { group: "Ungrouped", subcategories: ["Income", "Transfer"] },
+    ],
     fundingSnapshot: demoAccounts.find((a) => a.isFunding)?.balance ?? null,
     plannedItems: demoPlannedItems(),
   };
@@ -168,10 +190,13 @@ const demoApi: Api = {
   addInstitution: async () => ({ ok: true }),
   setBudget: async () => ({ ok: true }),
   addCategory: async () => ({ ok: true }),
+  setCategoryParent: async () => ({ ok: true }),
   toggleIncome: async () => ({ ok: true }),
   setIncomeAmount: async () => ({ ok: true }),
   updateIncomeStream: async () => ({ ok: true }),
   updateOutflowStream: async () => ({ ok: true }),
+  deleteIncomeStream: async () => ({ ok: true }),
+  deleteOutflowStream: async () => ({ ok: true }),
   updateLiability: async () => ({ ok: true }),
   setFundingSnapshot: async (value) => ({ fundingSnapshot: value ?? 0 }),
   setFundingAccount: async () => ({ ok: true }),

@@ -26,6 +26,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { CategorySelectItems } from "@/components/finance/CategorySelectItems";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useFinanceStore } from "@/lib/finance-store";
@@ -34,7 +35,7 @@ import {
   buildProjection,
   type IncomeStream, type OutflowStream, type Cadence, type PlannedItem,
 } from "@/lib/cashflow-data";
-import { deriveMonthlyForecast, monthBreakdown, type Forecast, type MonthBreakdown, type BreakdownGroup, type BreakdownItem } from "@/lib/derive";
+import { deriveMonthlyForecast, monthBreakdown, matchStreamTransactions, type Forecast, type MonthBreakdown, type BreakdownGroup, type BreakdownItem } from "@/lib/derive";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 
@@ -592,7 +593,7 @@ function ItemRow({ item, showDate }: { item: BreakdownItem; showDate?: boolean }
                       <SelectTrigger className="mt-1 h-8 text-sm"><SelectValue placeholder="Choose" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">— keep current —</SelectItem>
-                        {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                        <CategorySelectItems />
                       </SelectContent>
                     </Select>
                   </div>
@@ -793,7 +794,7 @@ function AdjustmentDialog({
               <SelectTrigger className="h-9"><SelectValue placeholder="None" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">None</SelectItem>
-                {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                <CategorySelectItems />
               </SelectContent>
             </Select>
           </AField>
@@ -889,9 +890,133 @@ function BarsTooltip({ active, payload, label }: any) {
   );
 }
 
+// Monthly spend/receipt series for a set of transactions (Monarch-style bars).
+function monthlySeries(txns: Transaction[]) {
+  const map = new Map<string, number>();
+  for (const t of txns) {
+    const k = t.date.slice(0, 7); // YYYY-MM
+    map.set(k, (map.get(k) ?? 0) + Math.abs(t.amount));
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([k, v]) => ({
+      month: new Date(k + "-01").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+      amount: Math.round(v),
+    }));
+}
+
+function SeriesTooltip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-xl border border-border bg-popover p-2.5 text-xs shadow-soft">
+      <p className="font-medium">{label}</p>
+      <p className="font-mono-fin mt-0.5">{fmt(payload[0].value)}</p>
+    </div>
+  );
+}
+
+// A single transaction line, optionally recategorizable in place (for spotting
+// mislabeled items inside a budget category).
+function TxnRow({ t, allowRecat }: { t: Transaction; allowRecat?: boolean }) {
+  const recategorize = useFinanceStore((s) => s.recategorize);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+      <div className="min-w-0">
+        <p className="truncate">{t.merchant}</p>
+        <p className="text-[10px] text-muted-foreground">
+          {new Date(t.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" })} · {t.category}
+          {t.userOverride ? <span className="ml-1 rounded bg-secondary px-1 text-[9px] uppercase tracking-wider">edited</span> : null}
+        </p>
+      </div>
+      <span className="flex shrink-0 items-center gap-1.5">
+        <span className={`font-mono-fin tabular-nums ${t.amount >= 0 ? "text-success" : ""}`}>
+          {t.amount >= 0 ? "+" : "−"}{fmtCents(Math.abs(t.amount))}
+        </span>
+        {allowRecat && (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+              <button className="text-muted-foreground/50 transition-colors hover:text-foreground" title="Recategorize">
+                <Pencil className="h-3 w-3" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-56 p-3">
+              <p className="mb-2 text-[11px] text-muted-foreground">Move to a different category.</p>
+              <Select value={t.category} onValueChange={(v) => { recategorize(t.id, v as Category); setOpen(false); toast.success(`Moved to ${v}`); }}>
+                <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                <SelectContent className="max-h-72">
+                  <CategorySelectItems />
+                </SelectContent>
+              </Select>
+            </PopoverContent>
+          </Popover>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// Slide-out list of transactions behind a stream name or a budget category,
+// with a small monthly time-series chart (like Monarch's merchant view).
+function TransactionsDrawer({
+  open, onClose, title, subtitle, transactions, allowRecat,
+}: {
+  open: boolean; onClose: () => void; title: string; subtitle?: string;
+  transactions: Transaction[]; allowRecat?: boolean;
+}) {
+  const series = useMemo(() => monthlySeries(transactions), [transactions]);
+  const total = transactions.reduce((s, t) => s + Math.abs(t.amount), 0);
+  return (
+    <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle className="font-display text-2xl">{title}</SheetTitle>
+          {subtitle && <SheetDescription>{subtitle}</SheetDescription>}
+        </SheetHeader>
+        <div className="mt-5 space-y-5">
+          {series.length > 1 && (
+            <div>
+              <p className="mb-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Monthly total</p>
+              <div className="h-[150px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={series} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                    <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="2 4" vertical={false} />
+                    <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={10} tickLine={false} axisLine={false} />
+                    <YAxis stroke="hsl(var(--muted-foreground))" fontSize={10} tickLine={false} axisLine={false} width={34}
+                      tickFormatter={(v) => (v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`)} />
+                    <Tooltip content={<SeriesTooltip />} />
+                    <Bar dataKey="amount" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">{transactions.length} transaction{transactions.length === 1 ? "" : "s"}</span>
+            <span className="font-mono-fin tabular-nums">{fmtCents(total)} total</span>
+          </div>
+          {transactions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No matching transactions found in your history yet.</p>
+          ) : (
+            <div className="divide-y divide-border rounded-lg border border-border">
+              {transactions.map((t) => <TxnRow key={t.id} t={t} allowRecat={allowRecat} />)}
+            </div>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function IncomeCard({
   income, onToggle, onAmount,
 }: { income: IncomeStream[]; onToggle: (id: string) => void; onAmount: (id: string, n: number) => void }) {
+  const transactions = useFinanceStore((s) => s.transactions);
+  const [history, setHistory] = useState<string | null>(null);
+  const histTx = useMemo(
+    () => (history ? matchStreamTransactions(history, transactions) : []),
+    [history, transactions]
+  );
   return (
     <section className="panel min-w-0 p-6 md:p-7">
       <header className="flex items-end justify-between">
@@ -913,7 +1038,10 @@ function IncomeCard({
                 <Icon className={`h-4 w-4 ${s.active ? "text-success" : "text-muted-foreground"}`} />
               </div>
               <div className="min-w-0 flex-1">
-                <p className={`truncate text-sm font-medium ${s.active ? "" : "text-muted-foreground line-through"}`}>{s.source}</p>
+                <button onClick={() => setHistory(s.source)} title="See past transactions"
+                  className={`block max-w-full truncate text-left text-sm font-medium hover:underline ${s.active ? "" : "text-muted-foreground line-through"}`}>
+                  {s.source}
+                </button>
                 <p className="text-[11px] text-muted-foreground capitalize">
                   {s.kind.replace("_", " ")} · next {new Date(s.nextDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                 </p>
@@ -937,14 +1065,25 @@ function IncomeCard({
         })}
       </ul>
       <p className="mt-4 text-[11px] text-muted-foreground">
-        Toggle a paycheck off to model job loss · edit amounts to model a raise or unemployment pay ·
-        tap the pencil to rename &amp; reclassify (sticks across syncs).
+        Click a name to see its past transactions · toggle a paycheck off to model job loss · edit amounts to
+        model a raise · tap the pencil to rename, reclassify, or remove (sticks across syncs).
       </p>
+      <TransactionsDrawer
+        open={!!history} onClose={() => setHistory(null)}
+        title={history ?? ""} subtitle="Past transactions matched to this income stream."
+        transactions={histTx}
+      />
     </section>
   );
 }
 
 function OutflowCard({ outflows }: { outflows: OutflowStream[] }) {
+  const transactions = useFinanceStore((s) => s.transactions);
+  const [history, setHistory] = useState<string | null>(null);
+  const histTx = useMemo(
+    () => (history ? matchStreamTransactions(history, transactions) : []),
+    [history, transactions]
+  );
   return (
     <section className="panel min-w-0 p-6 md:p-7">
       <header className="flex items-end justify-between">
@@ -966,7 +1105,10 @@ function OutflowCard({ outflows }: { outflows: OutflowStream[] }) {
                 <Icon className="h-4 w-4 text-destructive" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{o.name}</p>
+                <button onClick={() => setHistory(o.name)} title="See past transactions"
+                  className="block max-w-full truncate text-left text-sm font-medium hover:underline">
+                  {o.name}
+                </button>
                 <p className="text-[11px] text-muted-foreground capitalize">
                   {o.kind.replace("_", " ")} · {o.category} · next {new Date(o.nextDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                 </p>
@@ -980,8 +1122,14 @@ function OutflowCard({ outflows }: { outflows: OutflowStream[] }) {
         })}
       </ul>
       <p className="mt-4 text-[11px] text-muted-foreground">
-        Tap the pencil to rename &amp; recategorize a bill (e.g. "BB Tuition Mgmt" → "Ecole Bilingue tuition") — it sticks across syncs.
+        Click a name to see its past transactions · tap the pencil to rename, recategorize
+        (e.g. "BB Tuition Mgmt" → "Ecole Bilingue tuition"), or remove a bill you don't recognize — sticks across syncs.
       </p>
+      <TransactionsDrawer
+        open={!!history} onClose={() => setHistory(null)}
+        title={history ?? ""} subtitle="Past transactions matched to this bill."
+        transactions={histTx}
+      />
     </section>
   );
 }
@@ -992,6 +1140,8 @@ function StreamEditButton({ kind, id, name, category }: { kind: "income" | "outf
   const categories = useFinanceStore((s) => s.categories);
   const updateIncomeStream = useFinanceStore((s) => s.updateIncomeStream);
   const updateOutflowStream = useFinanceStore((s) => s.updateOutflowStream);
+  const removeIncomeStream = useFinanceStore((s) => s.removeIncomeStream);
+  const removeOutflowStream = useFinanceStore((s) => s.removeOutflowStream);
   const [open, setOpen] = useState(false);
   const [nm, setNm] = useState(name);
   const [cat, setCat] = useState(category ?? "");
@@ -1001,6 +1151,12 @@ function StreamEditButton({ kind, id, name, category }: { kind: "income" | "outf
     else updateOutflowStream(id, { name: nm, ...(cat ? { category: cat } : {}) });
     setOpen(false);
     toast.success("Updated");
+  };
+  const remove = () => {
+    if (kind === "income") removeIncomeStream(id);
+    else removeOutflowStream(id);
+    setOpen(false);
+    toast.success(`Removed ${name}`, { description: "It won't come back on the next sync." });
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -1034,15 +1190,20 @@ function StreamEditButton({ kind, id, name, category }: { kind: "income" | "outf
                 <SelectTrigger className="mt-1 h-8 text-sm"><SelectValue placeholder="Choose" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— keep current —</SelectItem>
-                  {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  <CategorySelectItems />
                 </SelectContent>
               </Select>
             </div>
           )}
         </div>
-        <div className="mt-3 flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="text-muted-foreground">Cancel</Button>
-          <Button size="sm" onClick={save} className="bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button onClick={remove} className="inline-flex items-center gap-1 text-[11px] text-destructive hover:underline" title="Remove this stream">
+            <Trash2 className="h-3 w-3" /> Remove
+          </button>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="text-muted-foreground">Cancel</Button>
+            <Button size="sm" onClick={save} className="bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
+          </div>
         </div>
       </PopoverContent>
     </Popover>
@@ -1127,9 +1288,44 @@ function BudgetProjector({
   monthlyIn: number;
   essentialOut: number;
 }) {
+  const addCategory = useFinanceStore((s) => s.addCategory);
+  const categoryTree = useFinanceStore((s) => s.categoryTree);
   const totalDiscretionary = Object.values(budgets).reduce((s, n) => s + n, 0);
   const projectedNet = monthlyIn - essentialOut - totalDiscretionary;
   const netTone = projectedNet >= 0 ? "text-success" : "text-destructive";
+
+  // Trailing ~3-month monthly spend per category leaf (for group totals + to
+  // surface high-spend leaves that don't have a budget yet).
+  const spendByCat = useMemo(() => {
+    const now = Date.now(), ms90 = 90 * 864e5;
+    const m = new Map<string, number>();
+    for (const t of transactions) {
+      if (t.amount >= 0 || t.category === "Transfer") continue;
+      if (now - new Date(t.date).getTime() > ms90) continue;
+      m.set(t.category, (m.get(t.category) ?? 0) + Math.abs(t.amount) / 3);
+    }
+    return m;
+  }, [transactions]);
+
+  const [inspect, setInspect] = useState<{ title: string; cats: string[] } | null>(null);
+  const inspectTx = useMemo(() => {
+    if (!inspect) return [];
+    const set = new Set(inspect.cats);
+    return transactions.filter((t) => set.has(t.category)).sort((a, b) => +new Date(b.date) - +new Date(a.date));
+  }, [inspect, transactions]);
+  const [addOpen, setAddOpen] = useState(false);
+
+  // Group the budget rows by their parent category. A subcategory is shown when
+  // it has a budget set or has recent spend; groups with nothing are hidden.
+  const groups = useMemo(() => {
+    const tree = categoryTree.length ? categoryTree : [{ group: "Ungrouped", subcategories: Object.keys(budgets) }];
+    return tree.map(({ group, subcategories }) => {
+      const rows = subcategories.filter((c) => (budgets[c] ?? 0) > 0 || (spendByCat.get(c) ?? 0) > 0);
+      const budgetTotal = subcategories.reduce((s, c) => s + (budgets[c] ?? 0), 0);
+      const spendTotal = subcategories.reduce((s, c) => s + (spendByCat.get(c) ?? 0), 0);
+      return { group, subcategories, rows, budgetTotal, spendTotal };
+    }).filter((g) => g.rows.length > 0 || g.budgetTotal > 0);
+  }, [categoryTree, budgets, spendByCat]);
 
   const [goal, setGoal] = useState<SuggestionGoal>("balanced");
   const [loading, setLoading] = useState(false);
@@ -1194,10 +1390,15 @@ function BudgetProjector({
             Drag a slider to set a monthly ceiling per category, or let AI suggest one based on your last 90 days.
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-background/50 px-4 py-3 text-right">
-          <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Projected net / mo</p>
-          <p className={`font-mono-fin mt-1 text-2xl ${netTone}`}>{projectedNet >= 0 ? "+" : "−"}{fmt(Math.abs(projectedNet))}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">In {fmt(monthlyIn)} · Bills {fmt(essentialOut)} · Discretionary {fmt(totalDiscretionary)}</p>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" onClick={() => setAddOpen(true)} className="h-auto py-2.5">
+            <Plus className="mr-1.5 h-4 w-4" /> Add budget item
+          </Button>
+          <div className="rounded-xl border border-border bg-background/50 px-4 py-3 text-right">
+            <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Projected net / mo</p>
+            <p className={`font-mono-fin mt-1 text-2xl ${netTone}`}>{projectedNet >= 0 ? "+" : "−"}{fmt(Math.abs(projectedNet))}</p>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">In {fmt(monthlyIn)} · Bills {fmt(essentialOut)} · Discretionary {fmt(totalDiscretionary)}</p>
+          </div>
         </div>
       </header>
 
@@ -1246,37 +1447,138 @@ function BudgetProjector({
         )}
       </div>
 
-      <ul className="mt-7 grid gap-x-10 gap-y-6 md:grid-cols-2">
-        {Object.entries(budgets).map(([category, amount]) => (
-          <BudgetSlider
-            key={category}
-            category={category}
-            amount={amount}
-            stat={stats.find((s) => s.category === category)}
-            suggestion={suggestionMap.get(category)}
-            onChange={(n) => setBudget(category as Category, n)}
-            onApplySuggestion={() => {
-              const s = suggestionMap.get(category);
-              if (s) applyOne(s);
-            }}
-          />
+      <div className="mt-7 space-y-6">
+        {groups.map((g) => (
+          <div key={g.group} className="rounded-2xl border border-border bg-background/30 p-5">
+            <div className="mb-4 flex items-baseline justify-between gap-3">
+              <button
+                onClick={() => setInspect({ title: g.group, cats: g.subcategories })}
+                className="font-display text-lg hover:underline" title="See all transactions in this category">
+                {g.group}
+              </button>
+              <div className="text-right">
+                <span className="font-mono-fin text-sm tabular-nums">{fmt(g.budgetTotal)}<span className="ml-1 text-[10px] text-muted-foreground">/mo budget</span></span>
+                {g.spendTotal > 0 && <p className="text-[10px] text-muted-foreground">~{fmt(g.spendTotal)}/mo actual</p>}
+              </div>
+            </div>
+            {g.rows.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No budgeted subcategories yet — use “Add budget item”.</p>
+            ) : (
+              <ul className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+                {g.rows.map((category) => (
+                  <BudgetSlider
+                    key={category}
+                    category={category}
+                    amount={budgets[category] ?? 0}
+                    stat={stats.find((s) => s.category === category)}
+                    fallbackMedian={Math.round(spendByCat.get(category) ?? 0)}
+                    suggestion={suggestionMap.get(category)}
+                    onChange={(n) => setBudget(category as Category, n)}
+                    onInspect={() => setInspect({ title: category, cats: [category] })}
+                    onApplySuggestion={() => {
+                      const s = suggestionMap.get(category);
+                      if (s) applyOne(s);
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
         ))}
-      </ul>
+      </div>
+
+      <TransactionsDrawer
+        open={!!inspect} onClose={() => setInspect(null)}
+        title={inspect?.title ?? ""}
+        subtitle={inspect && inspect.cats.length > 1
+          ? `All transactions across ${inspect.cats.length} subcategories in ${inspect.title}.`
+          : "Every transaction tagged to this subcategory. Spot a mislabel? Move it with the pencil."}
+        transactions={inspectTx} allowRecat
+      />
+      <AddBudgetItemDialog
+        open={addOpen} onOpenChange={setAddOpen}
+        existing={Object.keys(budgets)}
+        groups={(categoryTree.length ? categoryTree : []).map((t) => t.group).filter((g) => g !== "Ungrouped")}
+        onAdd={(name, amount, parent) => {
+          const canonical = addCategory(name, parent);
+          setBudget(canonical as Category, amount);
+          toast.success(`Added ${canonical}${parent ? ` under ${parent}` : ""} · ${fmt(amount)}/mo`);
+        }}
+      />
     </section>
   );
 }
 
+function AddBudgetItemDialog({
+  open, onOpenChange, existing, groups, onAdd,
+}: { open: boolean; onOpenChange: (v: boolean) => void; existing: string[]; groups: string[]; onAdd: (name: string, amount: number, parent: string | null) => void }) {
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [parent, setParent] = useState<string>(groups[0] ?? "");
+  const key = open ? "open" : "closed";
+  const [seed, setSeed] = useState(key);
+  if (seed !== key) { setSeed(key); if (open) { setName(""); setAmount(""); setParent(groups[0] ?? ""); } }
+
+  const save = () => {
+    const clean = name.trim();
+    if (!clean) { toast.error("Name the budget item"); return; }
+    if (existing.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      toast.error(`"${clean}" already has a budget line`); return;
+    }
+    onAdd(clean, Math.max(0, Math.round(Number(amount) || 0)), parent === "__none" ? null : parent || null);
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl">Add a budget item</DialogTitle>
+          <DialogDescription>Create a monthly subcategory that isn't tracked yet — e.g. IRA contributions under a group, a savings goal, or a new subscription.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <AField label="Name">
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="IRA contributions" className="h-9" autoFocus />
+          </AField>
+          <AField label="Category (group)">
+            <Select value={parent || "__none"} onValueChange={setParent}>
+              <SelectTrigger className="h-9"><SelectValue placeholder="Choose a group" /></SelectTrigger>
+              <SelectContent>
+                {groups.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                <SelectItem value="__none">— No group —</SelectItem>
+              </SelectContent>
+            </Select>
+          </AField>
+          <AField label="Monthly amount">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+              <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" className="h-9 pl-6" />
+            </div>
+          </AField>
+        </div>
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} className="text-muted-foreground">Cancel</Button>
+          <Button onClick={save} className="bg-primary text-primary-foreground hover:bg-primary/90">Add</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function BudgetSlider({
-  category, amount, stat, suggestion, onChange, onApplySuggestion,
+  category, amount, stat, fallbackMedian, suggestion, onChange, onApplySuggestion, onInspect,
 }: {
   category: string;
   amount: number;
   stat?: ReturnType<typeof buildCategoryStats>[number];
+  fallbackMedian?: number;
   suggestion?: Suggestion;
   onChange: (n: number) => void;
   onApplySuggestion: () => void;
+  onInspect: () => void;
 }) {
-  const max = Math.max(2000, Math.ceil((Math.max(amount, suggestion?.suggested ?? 0) * 1.6) / 100) * 100);
+  const median = stat?.monthlyMedian ?? fallbackMedian ?? 0;
+  const max = Math.max(2000, Math.ceil((Math.max(amount, suggestion?.suggested ?? 0, median) * 1.6) / 100) * 100);
   const matchesSuggestion = suggestion && Math.abs(amount - suggestion.suggested) < 1;
   const TrendIcon = stat?.trend === "up" ? TrendingUp : stat?.trend === "down" ? TrendingDown : Minus;
   const trendTone =
@@ -1290,12 +1592,12 @@ function BudgetSlider({
     <li>
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">{category}</span>
-          {stat && (
-            <span className={`inline-flex items-center gap-0.5 text-[10px] ${trendTone}`}>
+          <button onClick={onInspect} className="text-sm font-medium hover:underline" title="See transactions in this subcategory">{category}</button>
+          {median > 0 && (
+            <button onClick={onInspect} className={`inline-flex items-center gap-0.5 text-[10px] hover:underline ${trendTone}`} title="See transactions">
               <TrendIcon className="h-2.5 w-2.5" />
-              {fmt(stat.monthlyMedian)} median
-            </span>
+              {fmt(median)} median
+            </button>
           )}
         </div>
         <span className="font-mono-fin text-sm tabular-nums text-foreground">

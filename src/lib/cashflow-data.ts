@@ -157,15 +157,18 @@ export function buildProjection({
       events.set(k, arr);
     }
   }
-  // Planned adjustments: hit on the 1st of each month within [startMonth, endMonth]
-  // that falls inside the projection window (so what-ifs show up here too).
+  // Planned adjustments: one hit per month within [startMonth, endMonth] that
+  // overlaps the projection window (so what-ifs show up here too). For the
+  // current month we land it on `from` (today), since the 1st already passed.
   for (const p of planned) {
     let [y, m] = p.startMonth.split("-").map(Number);
     const [ey, em] = p.endMonth.split("-").map(Number);
     while (y < ey || (y === ey && m <= em)) {
-      const d = new Date(y, m - 1, 1);
-      if (d >= from && d <= to) {
-        const k = d.toISOString().slice(0, 10);
+      const first = new Date(y, m - 1, 1);
+      const monthEnd = new Date(y, m, 0); // last day of this month
+      const dt = first < from ? from : first;
+      if (monthEnd >= from && dt <= to) {
+        const k = dt.toISOString().slice(0, 10);
         const arr = events.get(k) ?? [];
         arr.push({ amount: p.amount, name: p.name, kind: p.kind === "income" ? "in" : "out" });
         events.set(k, arr);

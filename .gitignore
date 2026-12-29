@@ -37,3 +37,6 @@ server/.env*
 *.njsproj
 *.sln
 *.sw?
+
+# Gordon advisor specs + feeds contain real financial figures — keep out of the public repo
+specs/

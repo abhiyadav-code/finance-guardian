@@ -28,7 +28,8 @@ export type AccountType = "checking" | "savings" | "investment" | "credit" | "lo
 export type LiabilityGroup = "monthly" | "deferred" | "zero";
 export type PayStatus = "unpaid" | "scheduled" | "paid";
 export type DebtClass = "revolving" | "installment";
-export type PromoKind = "purchase" | "balance_transfer";
+export type PromoKind = "balance_tx_only" | "purchase_only" | "both";
+export type BalanceSource = "plaid" | "monarch_csv" | "manual";
 
 export type Account = {
   id: string;
@@ -66,6 +67,18 @@ export type Account = {
   promoKind?: PromoKind | null;
   promoAprUntil?: string | null;        // ISO date the 0% promo ends
   balanceTransferDate?: string | null;  // ISO date a balance transfer posted
+  /** effective APR right now (0 while a promo is live) */
+  currentApr?: number | null;
+  /** go-to APR when a 0% promo ends, e.g. 0.2174 */
+  postPromoApr?: number | null;
+  /** what you intend to pay toward this each month */
+  plannedPayment?: number | null;
+  /** typical new spend you put on the card each month */
+  avgMonthlySpend?: number | null;
+  // ----- reconciliation / import freshness -----
+  balanceSource?: BalanceSource | null;
+  balanceUpdatedAt?: string | null;     // ISO when the balance last changed
+  lastMonarchImportAt?: string | null;
 };
 
 // Keep in sync with server/seed.js (the backend is the source of truth; this
@@ -86,10 +99,10 @@ export const accounts: Account[] = [
   // 0%-APR promo balances (auto-bucket to "deferred"; payment auto-fills to min due → left null)
   { id: "cc4", name: "Citi Balance Transfer", balance: -8200.00, type: "credit", mask: "··2569", debtClass: "revolving",
     owner: "You",     apr: 0.2099, creditLimit: 15000, statementBalance: 8200, minDue: 125, dueDay: 20, autopay: true,
-    promoKind: "balance_transfer", balanceTransferDate: "2025-07-15", promoAprUntil: "2027-01-15", payStatus: "paid", notes: "0% balance transfer" },
+    promoKind: "balance_tx_only", balanceTransferDate: "2025-07-15", promoAprUntil: "2027-01-15", payStatus: "paid", notes: "0% balance transfer" },
   { id: "cc5", name: "BofA Visa",          balance: -12500.00, type: "credit", mask: "··1529", debtClass: "revolving",
     owner: "You",     apr: 0.2174, creditLimit: 22000, statementBalance: 12500, minDue: 150, dueDay: 5,  autopay: true,
-    promoKind: "balance_transfer", balanceTransferDate: "2025-10-10", promoAprUntil: "2027-04-15", payStatus: "unpaid", notes: "Atmos Rewards — 0% BT" },
+    promoKind: "balance_tx_only", balanceTransferDate: "2025-10-10", promoAprUntil: "2027-04-15", payStatus: "unpaid", notes: "Atmos Rewards — 0% BT" },
 
   { id: "cc6", name: "Discover it",        balance:      0.00, type: "credit", mask: "··0557", debtClass: "revolving",
     owner: "Partner", apr: 0.1899, creditLimit: 10000, statementBalance: 0,       minDue: 0,   dueDay: 10, autopay: false, payStatus: "unpaid", notes: "" },

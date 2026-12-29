@@ -27,6 +27,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { CategorySelectItems } from "@/components/finance/CategorySelectItems";
+import { CashBridge } from "@/components/finance/CashBridge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useFinanceStore } from "@/lib/finance-store";
@@ -140,6 +141,7 @@ const CashFlow = () => {
           <TabsList>
             <TabsTrigger value="forecast">Forecast</TabsTrigger>
             <TabsTrigger value="budget">Budget</TabsTrigger>
+            <TabsTrigger value="bridge">Cash bridge</TabsTrigger>
           </TabsList>
 
           <TabsContent value="forecast" className="mt-6 space-y-6">
@@ -264,6 +266,10 @@ const CashFlow = () => {
               monthlyIn={monthlyIn}
               essentialOut={outflows.reduce((s, o) => s + o.amount, 0)}
             />
+          </TabsContent>
+
+          <TabsContent value="bridge" className="mt-6">
+            <CashBridge />
           </TabsContent>
         </Tabs>
       </main>

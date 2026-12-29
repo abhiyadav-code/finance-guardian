@@ -1,0 +1,2850 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2027 Household Cash Flow &amp; Gross-to-Net Sankey Planner</title>
+  <style>
+    /* =====================================================================
+       DESIGN TOKENS & THEME VARIABLES (100% OFFLINE — ZERO EXTERNAL CDNS)
+       ===================================================================== */
+    :root {
+      --bg-app: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --bg-hover: #e2e8f0;
+      --border-subtle: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent-ink: #0f172a;
+      --accent-ink-text: #ffffff;
+      --emerald-bg: #ecfdf5;
+      --emerald-border: #a7f3d0;
+      --emerald-text: #047857;
+      --emerald-solid: #10b981;
+      --rose-bg: #fff1f2;
+      --rose-border: #fecdd3;
+      --rose-text: #be123c;
+      --rose-solid: #f43f5e;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --amber-text: #b45309;
+      --blue-bg: #eff6ff;
+      --blue-border: #bfdbfe;
+      --blue-text: #1d4ed8;
+      --purple-bg: #f5f3ff;
+      --purple-border: #ddd6fe;
+      --purple-text: #6d28d9;
+      --teal-bg: #f0fdfa;
+      --teal-border: #99f6e4;
+      --teal-text: #0f766e;
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg-app: #0b1120;
+      --bg-surface: #111827;
+      --bg-subtle: #1e293b;
+      --bg-hover: #334155;
+      --border-subtle: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent-ink: #f8fafc;
+      --accent-ink-text: #0f172a;
+      --emerald-bg: rgba(16, 185, 129, 0.14);
+      --emerald-border: rgba(16, 185, 129, 0.35);
+      --emerald-text: #34d399;
+      --rose-bg: rgba(244, 63, 94, 0.14);
+      --rose-border: rgba(244, 63, 94, 0.35);
+      --rose-text: #fb7185;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.35);
+      --amber-text: #fbbf24;
+      --blue-bg: rgba(59, 130, 246, 0.14);
+      --blue-border: rgba(59, 130, 246, 0.35);
+      --blue-text: #60a5fa;
+      --purple-bg: rgba(139, 92, 246, 0.14);
+      --purple-border: rgba(139, 92, 246, 0.35);
+      --purple-text: #a78bfa;
+      --teal-bg: rgba(20, 184, 166, 0.14);
+      --teal-border: rgba(20, 184, 166, 0.35);
+      --teal-text: #2dd4bf;
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+      --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      line-height: 1.45;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+
+    /* =====================================================================
+       HEADER & TOOLBAR
+       ===================================================================== */
+    .app-header {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .header-inner {
+      max-width: 1720px;
+      margin: 0 auto;
+      padding: 11px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-ink);
+      color: var(--accent-ink-text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-emerald { background: var(--emerald-bg); color: var(--emerald-text); border-color: var(--emerald-border); }
+    .badge-rose { background: var(--rose-bg); color: var(--rose-text); border-color: var(--rose-border); }
+    .badge-amber { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
+    .badge-blue { background: var(--blue-bg); color: var(--blue-text); border-color: var(--blue-border); }
+    .badge-purple { background: var(--purple-bg); color: var(--purple-text); border-color: var(--purple-border); }
+    .badge-teal { background: var(--teal-bg); color: var(--teal-text); border-color: var(--teal-border); }
+    .badge-slate { background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border-subtle); }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover { color: var(--text-primary); }
+
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--bg-subtle); border-color: var(--border-strong); }
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--accent-ink);
+      color: var(--accent-ink-text);
+      border-color: var(--accent-ink);
+    }
+    .btn-primary:hover { opacity: 0.92; background: var(--accent-ink); }
+
+    /* =====================================================================
+       MAIN LAYOUT & 5-CARD KPI STRIP
+       ===================================================================== */
+    .main-wrap {
+      max-width: 1720px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 14px 18px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 1200px) {
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 480px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .kpi-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 13px 14px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .kpi-card.kpi-surplus {
+      background: var(--emerald-bg);
+      border-color: var(--emerald-border);
+    }
+
+    .kpi-card.kpi-deficit {
+      background: var(--rose-bg);
+      border-color: var(--rose-border);
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .kpi-value {
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .kpi-surplus .kpi-value { color: var(--emerald-text); }
+    .kpi-deficit .kpi-value { color: var(--rose-text); }
+
+    .kpi-unit {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 2px;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      background: var(--bg-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--emerald-solid);
+      transition: width 0.25s ease;
+    }
+
+    /* =====================================================================
+       WORKSPACE: LEFT SIDEBAR (~360PX) + RIGHT STAGE
+       ===================================================================== */
+    .workspace {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+
+    @media (max-width: 1080px) {
+      .workspace { flex-direction: column; }
+    }
+
+    .sidebar {
+      width: 365px;
+      flex-shrink: 0;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    @media (max-width: 1080px) {
+      .sidebar { width: 100%; }
+    }
+
+    .sidebar.collapsed { display: none; }
+
+    .sidebar-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-subtle);
+    }
+
+    .sidebar-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .sidebar-title {
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .link-btn:hover { color: var(--text-primary); }
+
+    .preset-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .preset-btn {
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .sidebar-body {
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-height: 820px;
+      overflow-y: auto;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .slider-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      min-width: 0;
+      flex: 1;
+    }
+
+    .slider-label span.trunc {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .num-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 7px;
+      padding: 2px 6px;
+      flex-shrink: 0;
+    }
+
+    .num-input-wrap:focus-within {
+      border-color: var(--accent-ink);
+      background: var(--bg-surface);
+    }
+
+    .num-input-wrap span {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-right: 2px;
+    }
+
+    .num-input {
+      width: 66px;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-align: right;
+      outline: none;
+    }
+
+    input[type="range"].wealth-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--border-subtle);
+      outline: none;
+    }
+
+    input[type="range"].wealth-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent-ink);
+      border: 2px solid var(--bg-surface);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .del-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 3px;
+      border-radius: 4px;
+    }
+    .del-btn:hover { background: var(--rose-bg); color: var(--rose-text); }
+
+    /* Tax Settings Collapsible & Summary Card */
+    .tax-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      overflow: hidden;
+    }
+
+    .tax-card-head {
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 700;
+      user-select: none;
+    }
+
+    .tax-card-body {
+      padding: 10px 11px 12px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .tax-input-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .field-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .field-col label {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .tax-summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .tax-pill-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Add Custom Expense Box */
+    .custom-exp-box {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 11px;
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 12px;
+      outline: none;
+    }
+    .text-input:focus { border-color: var(--accent-ink); }
+
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .swatches {
+      display: flex;
+      gap: 6px;
+    }
+
+    .swatch-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .swatch-btn.selected {
+      border-color: var(--text-primary);
+      transform: scale(1.15);
+    }
+
+    .quick-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .quick-pill {
+      padding: 3px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .quick-pill:hover { border-color: var(--accent-ink); color: var(--text-primary); }
+
+    /* =====================================================================
+       MAIN STAGE CARD (SANKEY & DIFF VIEW)
+       ===================================================================== */
+    .stage-card {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .stage-toolbar {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .stage-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+
+    .stage-title-wrap strong { color: var(--text-primary); }
+
+    .size-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .size-btn {
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .size-btn.active {
+      background: var(--accent-ink);
+      color: var(--accent-ink-text);
+      border-color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    .sankey-outer {
+      padding: 14px;
+      display: flex;
+      justify-content: center;
+      background: var(--bg-surface);
+    }
+
+    #sankey-resizable {
+      position: relative;
+      width: 100%;
+      height: 660px;
+      min-height: 400px;
+      min-width: 320px;
+      max-width: 100%;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+
+    #sankey-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .resize-grip {
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: nwse-resize;
+      color: var(--text-muted);
+      border-radius: 6px;
+      z-index: 10;
+      touch-action: none;
+    }
+
+    .resize-grip:hover { background: var(--bg-subtle); color: var(--text-primary); }
+
+    .sankey-link { transition: opacity 0.16s ease; cursor: pointer; }
+    .sankey-node-rect { transition: opacity 0.16s ease; cursor: pointer; }
+
+    .stage-footer {
+      padding: 9px 14px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+
+    /* =====================================================================
+       2026 VS 2027 DIFF VIEW
+       ===================================================================== */
+    .diff-container {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .bridge-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 14px;
+    }
+
+    @media (max-width: 700px) {
+      .bridge-card { grid-template-columns: 1fr; text-align: center; }
+    }
+
+    .bridge-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .bridge-arrow {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-weight: 700;
+      color: var(--emerald-text);
+      font-size: 12.5px;
+    }
+
+    .diff-bar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .diff-bar-row {
+      display: grid;
+      grid-template-columns: 200px 1fr 130px;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      cursor: pointer;
+    }
+
+    .diff-bar-row:hover { background: var(--bg-subtle); border-color: var(--border-strong); }
+
+    @media (max-width: 720px) {
+      .diff-bar-row { grid-template-columns: 1fr; gap: 6px; }
+    }
+
+    .paired-bars { display: flex; flex-direction: column; gap: 4px; }
+    .bar-line { display: flex; align-items: center; gap: 8px; font-size: 10px; color: var(--text-muted); }
+    .bar-track { flex: 1; height: 8px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+
+    .audit-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+    }
+
+    table.audit-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    table.audit-table th {
+      text-align: left;
+      padding: 9px 11px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+
+    table.audit-table td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+    }
+
+    table.audit-table tbody tr.fg-row { cursor: pointer; }
+    table.audit-table tbody tr.fg-row:hover { background: var(--bg-subtle); }
+    table.audit-table .num { text-align: right; white-space: nowrap; }
+    .fg-caret { display: inline-block; width: 11px; color: var(--text-muted); font-size: 9px; transition: transform 0.15s ease; }
+    tr.fg-row.open .fg-caret { transform: rotate(90deg); }
+    tr.fg-detail > td { background: var(--bg-subtle); padding: 0 11px 9px 24px; }
+    tr.fg-detail .fg-txn { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; padding: 3px 0; border-bottom: 1px dashed var(--border-subtle); }
+    tr.fg-detail .fg-txn:last-child { border-bottom: none; }
+    tr.fg-detail .fg-txn .meta { color: var(--text-muted); }
+
+    /* =====================================================================
+       SLIDE-OVER PROVENANCE & TAX INSPECTOR DRAWER
+       ===================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(2px);
+      z-index: 45;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .inspector-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      height: 100vh;
+      width: min(520px, 95vw);
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-lg);
+      z-index: 50;
+      transform: translateX(100%);
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .inspector-drawer.open { transform: translateX(0); }
+
+    .drawer-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-subtle);
+    }
+
+    .drawer-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .drawer-totals {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .drawer-stat {
+      padding: 11px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-subtle);
+    }
+
+    .audit-callout {
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--blue-border);
+      background: var(--blue-bg);
+      color: var(--blue-text);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .audit-callout.verified {
+      border-color: var(--emerald-border);
+      background: var(--emerald-bg);
+      color: var(--emerald-text);
+    }
+
+    .audit-callout.warn {
+      border-color: var(--amber-border);
+      background: var(--amber-bg);
+      color: var(--amber-text);
+    }
+
+    /* Tooltip & Toast */
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 60;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 11.5px;
+      min-width: 215px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+    #tooltip.show { opacity: 1; }
+    .tt-row { display: flex; justify-content: space-between; gap: 14px; margin-top: 3px; }
+
+    #toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 70;
+      background: var(--accent-ink);
+      color: var(--accent-ink-text);
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      max-width: 420px;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+
+  <!-- =====================================================================
+       TOP HEADER
+       ===================================================================== -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            <span>2027 Household Cash Flow &amp; Gross-to-Net Sankey Planner</span>
+            <span id="status-pill" class="badge badge-emerald">2027 IRS/CA Tax Engine Active</span>
+          </div>
+          <div class="brand-sub">Enter Gross Income → Live 2027 CA/Fed/FICA/SDI Tax Engine → Custom Expenses &amp; Clickable Provenance</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- View Switcher -->
+        <div class="segmented" role="group" aria-label="View Switcher">
+          <button type="button" class="seg-btn active" data-view="2027">2027 Budget</button>
+          <button type="button" class="seg-btn" data-view="2026">2026 Actuals</button>
+          <button type="button" class="seg-btn" data-view="diff">2026 vs. 2027 Diff</button>
+        </div>
+
+        <!-- Period Toggle -->
+        <div class="segmented" role="group" aria-label="Period Toggle">
+          <button type="button" class="seg-btn active" data-period="annual">Annual</button>
+          <button type="button" class="seg-btn" data-period="monthly">Monthly Avg (÷12)</button>
+        </div>
+
+        <!-- Import CSV / JSON -->
+        <button id="btn-import-file" type="button" class="btn" title="Import Finance Guardian JSON or Monarch CSV">
+          <span>↑ Import CSV / JSON</span>
+        </button>
+        <input id="file-input" type="file" accept=".json,.csv" class="hidden" />
+
+        <!-- Export SVG -->
+        <button id="btn-export-svg" type="button" class="btn btn-primary">
+          <span>↓ Export SVG</span>
+        </button>
+
+        <!-- Dark Mode -->
+        <button id="btn-theme" type="button" class="btn" title="Toggle Dark Mode">
+          <span id="theme-icon">☾</span>
+          <span id="theme-label">Dark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       MAIN CONTENT
+       ===================================================================== -->
+  <main class="main-wrap">
+
+    <!-- 5-Card KPI Summary Strip -->
+    <section class="kpi-grid" aria-label="Key Financial Metrics">
+      <!-- KPI 1: Total Gross Income -->
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span id="kpi-gross-title">2027 Total Gross Income</span>
+          <span id="kpi-gross-badge" class="badge badge-blue">MFJ • CA</span>
+        </div>
+        <div>
+          <span id="kpi-gross-val" class="kpi-value tabular-nums">&mdash;</span>
+          <span id="kpi-gross-unit" class="kpi-unit">/yr</span>
+        </div>
+        <div id="kpi-gross-sub" class="kpi-sub tabular-nums">Dual-income household</div>
+      </div>
+
+      <!-- KPI 2: Effective Tax Rate & Total Taxes -->
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span>Effective Tax Rate</span>
+          <span id="kpi-tax-rate" class="badge badge-rose tabular-nums">37.4%</span>
+        </div>
+        <div>
+          <span id="kpi-tax-val" class="kpi-value tabular-nums">$455,000</span>
+          <span id="kpi-tax-unit" class="kpi-unit">/yr</span>
+        </div>
+        <div id="kpi-tax-sub" class="kpi-sub tabular-nums">Fed + CA + FICA + SDI</div>
+      </div>
+
+      <!-- KPI 3: Net Take-Home Cash -->
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span id="kpi-net-title">Net Take-Home Cash</span>
+          <span id="kpi-net-badge" class="badge badge-teal">After Tax &amp; 401(k)</span>
+        </div>
+        <div>
+          <span id="kpi-net-val" class="kpi-value tabular-nums">$711,100</span>
+          <span id="kpi-net-unit" class="kpi-unit">/yr</span>
+        </div>
+        <div id="kpi-net-sub" class="kpi-sub tabular-nums">Excl. $51,000 Pre-Tax 401(k)</div>
+      </div>
+
+      <!-- KPI 4: Total Outflows -->
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span id="kpi-out-title">2027 Total Outflows</span>
+          <span id="kpi-out-badge" class="badge badge-amber">5 Categories</span>
+        </div>
+        <div>
+          <span id="kpi-out-val" class="kpi-value tabular-nums">&mdash;</span>
+          <span id="kpi-out-unit" class="kpi-unit">/yr</span>
+        </div>
+        <div id="kpi-out-sub" class="kpi-sub tabular-nums">65.1% of Net Take-Home</div>
+      </div>
+
+      <!-- KPI 5: Investable Surplus & Savings Rate -->
+      <div id="kpi-surplus-card" class="kpi-card kpi-surplus">
+        <div class="kpi-top">
+          <span id="kpi-surplus-title" style="color: var(--emerald-text);">Investable Surplus</span>
+          <span id="kpi-rate-badge" class="badge badge-emerald tabular-nums">34.9% Net</span>
+        </div>
+        <div>
+          <span id="kpi-surplus-val" class="kpi-value tabular-nums">$248,170</span>
+          <span id="kpi-surplus-unit" class="kpi-unit">/yr</span>
+        </div>
+        <div id="kpi-wealth-sub" class="kpi-sub tabular-nums" style="color: var(--emerald-text); font-weight: 600;">Total Wealth Saved (incl. 401k): $299,170</div>
+        <div class="progress-track">
+          <div id="kpi-rate-bar" class="progress-fill" style="width: 35%;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace: Left Controls Sidebar + Right Stage -->
+    <div class="workspace">
+
+      <!-- Left Scrollable Controls Sidebar -->
+      <aside id="controls-sidebar" class="sidebar">
+        <div class="sidebar-head">
+          <div class="sidebar-head-row">
+            <span class="sidebar-title">2027 Gross Income, Tax &amp; Outflows</span>
+            <button id="btn-reset" type="button" class="link-btn">Reset Defaults</button>
+          </div>
+          <div class="preset-grid">
+            <button type="button" class="preset-btn" data-preset="baseline">Baseline 2027</button>
+            <button type="button" class="preset-btn" data-preset="checking_only">Checking-Only (Exclude RSUs)</button>
+            <button type="button" class="preset-btn" data-preset="alt_signon">Alt Sign-On Scenario</button>
+            <button type="button" class="preset-btn" data-preset="zero_projects">Zero Home Projects</button>
+          </div>
+        </div>
+
+        <div class="sidebar-body">
+          <!-- SECTION 1: GROSS INCOME STREAMS -->
+          <div>
+            <div class="section-head">
+              <span style="color: var(--blue-text);">Gross Income Streams (2027)</span>
+              <span id="side-gross-total" class="tabular-nums">&mdash;</span>
+            </div>
+            <div id="income-sliders" class="slider-group"></div>
+          </div>
+
+          <!-- SECTION 2: COLLAPSIBLE 2027 TAX & DEDUCTION SETTINGS -->
+          <div class="tax-card">
+            <div id="tax-settings-toggle" class="tax-card-head">
+              <span>⚙ 2027 Tax &amp; Deduction Settings (CA MFJ)</span>
+              <span id="tax-settings-chevron">▾</span>
+            </div>
+            <div id="tax-settings-body" class="tax-card-body hidden">
+              <div class="tax-input-grid">
+                <div class="field-col">
+                  <label for="inp-abhi-401k">Partner 1 Pre-Tax 401(k)</label>
+                  <div class="num-input-wrap" style="width:100%;">
+                    <span>$</span>
+                    <input id="inp-abhi-401k" class="num-input tabular-nums" style="width:100%;" type="number" step="500" min="0" max="69000" />
+                  </div>
+                </div>
+                <div class="field-col">
+                  <label for="inp-rachana-401k">Partner 2 Pre-Tax 401(k)</label>
+                  <div class="num-input-wrap" style="width:100%;">
+                    <span>$</span>
+                    <input id="inp-rachana-401k" class="num-input tabular-nums" style="width:100%;" type="number" step="500" min="0" max="69000" />
+                  </div>
+                </div>
+                <div class="field-col">
+                  <label for="inp-fed-ded">Federal Deduction (MFJ)</label>
+                  <div class="num-input-wrap" style="width:100%;">
+                    <span>$</span>
+                    <input id="inp-fed-ded" class="num-input tabular-nums" style="width:100%;" type="number" step="500" min="0" max="200000" />
+                  </div>
+                </div>
+                <div class="field-col">
+                  <label for="inp-ca-ded">CA State Deduction (MFJ)</label>
+                  <div class="num-input-wrap" style="width:100%;">
+                    <span>$</span>
+                    <input id="inp-ca-ded" class="num-input tabular-nums" style="width:100%;" type="number" step="500" min="0" max="200000" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- COMPACT 2027 TAX SUMMARY BREAKDOWN CARD -->
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="section-head" style="margin-bottom:2px;">
+              <span style="color: var(--rose-text);">2027 Tax Summary</span>
+              <span id="sum-eff-rate" class="badge badge-rose tabular-nums">37.4% Eff.</span>
+            </div>
+            <div class="tax-summary-grid tabular-nums">
+              <div class="tax-pill-row"><span>Federal</span><strong id="sum-fed">$0</strong></div>
+              <div class="tax-pill-row"><span>CA State</span><strong id="sum-ca">$0</strong></div>
+              <div class="tax-pill-row"><span>FICA</span><strong id="sum-fica">$0</strong></div>
+              <div class="tax-pill-row"><span>CA SDI (1.4%)</span><strong id="sum-sdi">$0</strong></div>
+              <div class="tax-pill-row" style="grid-column: span 2; background: var(--teal-bg); border-color: var(--teal-border); color: var(--teal-text);">
+                <span>Combined Pre-Tax 401(k) Savings</span>
+                <strong id="sum-401k">$51,000</strong>
+              </div>
+            </div>
+          </div>
+
+          <hr style="border: none; border-top: 1px solid var(--border-subtle);" />
+
+          <!-- SECTION 3: OUTFLOWS & CUSTOM EXPENSES -->
+          <div>
+            <div class="section-head">
+              <span style="color: var(--amber-text);">Budgeted Outflows (2027)</span>
+              <span id="side-exp-total" class="tabular-nums">&mdash;</span>
+            </div>
+            <div id="expense-sliders" class="slider-group"></div>
+          </div>
+
+          <!-- PROMINENT + ADD CUSTOM EXPENSE FORM -->
+          <div class="custom-exp-box">
+            <div style="font-size: 11.5px; font-weight: 700; color: var(--text-primary);">+ Add Custom Expense Category</div>
+            <input id="custom-name" class="text-input" type="text" placeholder="e.g., Home Theater Upgrade, Europe Trip" />
+            <div class="swatch-row">
+              <div class="num-input-wrap" style="flex:1;">
+                <span>$</span>
+                <input id="custom-amt" class="num-input tabular-nums" style="width:100%;text-align:left;" type="number" step="1000" min="0" placeholder="Annual Amount" />
+              </div>
+              <div id="custom-swatches" class="swatches"></div>
+            </div>
+            <button id="btn-add-custom" type="button" class="btn btn-primary" style="justify-content:center;">+ Add to Sankey</button>
+            <div class="quick-pills">
+              <button type="button" class="quick-pill" data-qname="Home Theater Upgrade" data-qamt="25000" data-qcolor="#ec4899">+ Home Theater ($25K)</button>
+              <button type="button" class="quick-pill" data-qname="Major Vacation" data-qamt="15000" data-qcolor="#8b5cf6">+ Major Vacation ($15K)</button>
+              <button type="button" class="quick-pill" data-qname="New Car / EV" data-qamt="18000" data-qcolor="#06b6d4">+ New Car / EV ($18K)</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Stage Card -->
+      <section class="stage-card">
+        <div class="stage-toolbar">
+          <div class="stage-title-wrap">
+            <!-- Flow Mode Toggle -->
+            <div class="segmented" role="group" aria-label="Sankey Flow Mode">
+              <button type="button" class="seg-btn active" data-flow="gross">Full Gross-to-Net (4-Col)</button>
+              <button type="button" class="seg-btn" data-flow="net">Net Cash Flow Only (3-Col)</button>
+            </div>
+            <span id="dim-readout" class="tabular-nums"></span>
+          </div>
+
+          <div class="size-controls">
+            <button type="button" class="size-btn" data-height="480">Compact</button>
+            <button type="button" class="size-btn active" data-height="660">Standard</button>
+            <button type="button" class="size-btn" data-height="840">Tall</button>
+            <button id="btn-fullwidth" type="button" class="size-btn">Full Width</button>
+          </div>
+        </div>
+
+        <!-- Sankey Canvas View -->
+        <div id="sankey-view" class="sankey-outer">
+          <div id="sankey-resizable">
+            <svg id="sankey-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+            <div id="resize-grip" class="resize-grip" title="Drag to resize chart">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M14 14H12V12H14V14ZM14 10H12V8H14V10ZM10 14H8V12H10V14ZM14 6H12V4H14V6ZM10 10H8V8H10V10ZM6 14H4V12H6V14Z"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2026 vs 2027 Diff View -->
+        <div id="diff-view" class="diff-container hidden">
+          <div class="bridge-card">
+            <div class="bridge-box">
+              <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 700;">2026 ACTUALS NET SAVINGS RATE</div>
+              <div id="bridge-2026-rate" class="kpi-value tabular-nums" style="margin-top: 3px;">16.7%</div>
+              <div id="bridge-2026-surplus" class="kpi-sub tabular-nums">$71,336 surplus on $426,953 net</div>
+            </div>
+            <div class="bridge-arrow">
+              <span id="bridge-delta-pts">+18.2 pts</span>
+              <span style="font-size: 18px;">→</span>
+              <span id="bridge-delta-dollars" class="tabular-nums">+$176,834/yr</span>
+            </div>
+            <div class="bridge-box" style="border-color: var(--emerald-border); background: var(--emerald-bg);">
+              <div style="font-size: 10.5px; color: var(--emerald-text); font-weight: 700;">2027 BUDGET NET SAVINGS RATE</div>
+              <div id="bridge-2027-rate" class="kpi-value tabular-nums" style="margin-top: 3px; color: var(--emerald-text);">34.9%</div>
+              <div id="bridge-2027-surplus" class="kpi-sub tabular-nums" style="color: var(--emerald-text);">$248,170 surplus on $711,100 net</div>
+            </div>
+          </div>
+
+          <div>
+            <h3 style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">Visual YoY Variance (2026 Actuals vs. 2027 Budget — Click any bar to inspect)</h3>
+            <div id="diff-bar-list" class="diff-bar-list"></div>
+          </div>
+        </div>
+
+        <div class="stage-footer">
+          <div class="legend-items">
+            <span class="legend-item"><span class="legend-swatch" style="background:#2563eb;"></span>Gross Income</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#e11d48;"></span>Taxes &amp; Payroll</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#0d9488;"></span>401(k) Savings</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#10b981;"></span>Investable Surplus</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#d97706;"></span>Outflows &amp; Custom</span>
+          </div>
+          <span>Changes auto-save to localStorage</span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- =====================================================================
+       SLIDE-OVER PROVENANCE & TAX INSPECTOR DRAWER
+       ===================================================================== -->
+  <div id="drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="inspector-drawer" class="inspector-drawer" aria-label="Provenance and Tax Inspector">
+    <div class="drawer-header">
+      <div>
+        <div id="drawer-title" style="font-size: 15.5px; font-weight: 700;">Node Details</div>
+        <div id="drawer-badges" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;"></div>
+      </div>
+      <button id="btn-close-drawer" type="button" class="btn">✕ Close</button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-totals">
+        <div class="drawer-stat">
+          <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">ANNUAL AMOUNT</div>
+          <div id="drawer-annual" class="tabular-nums" style="font-size: 18px; font-weight: 700; margin-top: 3px;">$0</div>
+          <div id="drawer-pct-gross" class="kpi-sub tabular-nums">0% of Gross</div>
+        </div>
+        <div class="drawer-stat">
+          <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">MONTHLY AVG (÷12)</div>
+          <div id="drawer-monthly" class="tabular-nums" style="font-size: 18px; font-weight: 700; margin-top: 3px;">$0</div>
+          <div id="drawer-pct-net" class="kpi-sub tabular-nums">0% of Net</div>
+        </div>
+      </div>
+
+      <div id="drawer-callout" class="audit-callout"></div>
+
+      <div>
+        <div id="drawer-table-title" style="font-size: 12px; font-weight: 700; margin-bottom: 8px;">Breakdown</div>
+        <div class="audit-table-wrap">
+          <table class="audit-table">
+            <thead id="drawer-thead"></thead>
+            <tbody id="drawer-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Floating Tooltip -->
+  <div id="tooltip">
+    <div id="tt-title" style="font-weight: 700; margin-bottom: 4px;"></div>
+    <div class="tt-row tabular-nums"><span style="color:#94a3b8;">Annual:</span><strong id="tt-annual"></strong></div>
+    <div class="tt-row tabular-nums"><span style="color:#94a3b8;">Monthly Avg:</span><span id="tt-monthly"></span></div>
+    <div class="tt-row tabular-nums" style="border-top: 1px solid #334155; padding-top: 4px; margin-top: 5px;">
+      <span style="color:#94a3b8;" id="tt-pct-label">% of Gross:</span><strong id="tt-pct" style="color:#34d399;"></strong>
+    </div>
+    <div style="font-size: 10px; color: #94a3b8; margin-top: 5px;">Click to open Tax &amp; Provenance Inspector</div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'wealth_sankey_2027_v3';
+      const CUSTOM_COLORS = ['#ec4899', '#8b5cf6', '#06b6d4', '#f97316', '#14b8a6', '#6366f1'];
+
+      // =========================================================================
+      // 1. DEFAULT DATA (2027 GROSS STREAMS, TAX SETTINGS, OUTFLOWS, 2026 ACTUALS)
+      // =========================================================================
+      // NOTE: These are generic placeholder defaults (public repo). Real figures live
+      // in the user's browser localStorage and are never committed. See STORAGE_KEY.
+      const DEFAULT_INCOME = [
+        { key: 'abhi_base', label: 'Partner 1 Base Salary', shortLabel: 'P1 Base', person: 'abhi', gross: 200000, min: 100000, max: 300000, step: 5000, color: '#1d4ed8', source: 'Income tab' },
+        { key: 'abhi_signon', label: 'Partner 1 Sign-On Bonus', shortLabel: 'P1 Sign-On', person: 'abhi', gross: 100000, min: 0, max: 250000, step: 5000, color: '#2563eb', source: 'Income tab' },
+        { key: 'abhi_rsu', label: 'Partner 1 RSUs', shortLabel: 'P1 RSUs', person: 'abhi', gross: 100000, min: 0, max: 200000, step: 2500, color: '#0284c7', source: 'Income tab' },
+        { key: 'rachana_base', label: 'Partner 2 Base Salary', shortLabel: 'P2 Base', person: 'rachana', gross: 200000, min: 100000, max: 300000, step: 5000, color: '#0891b2', source: 'Income tab' },
+        { key: 'rachana_bonus', label: 'Partner 2 Sign-On & Bonus', shortLabel: 'P2 Bonus', person: 'rachana', gross: 50000, min: 0, max: 150000, step: 2000, color: '#0d9488', source: 'Income tab' },
+        { key: 'rachana_rsu', label: 'Partner 2 RSUs', shortLabel: 'P2 RSUs', person: 'rachana', gross: 100000, min: 0, max: 200000, step: 2500, color: '#3b82f6', source: 'Income tab' }
+      ];
+
+      const DEFAULT_TAX_SETTINGS = {
+        abhi401k: 25500,
+        rachana401k: 25500,
+        fedDeduction: 33200,
+        caDeduction: 11800
+      };
+
+      const DEFAULT_EXPENSES = [
+        { key: 'mortgage', label: 'Mortgage', shortLabel: 'Mortgage', amount: 60000, val2026: 50000, min: 40000, max: 90000, step: 1000, color: '#334155', source: 'Cash Flow Sheet', custom: false },
+        { key: 'property_tax', label: 'Property Tax', shortLabel: 'Property Tax', amount: 24000, val2026: 20000, min: 0, max: 50000, step: 500, color: '#64748b', source: 'Estimate — please verify', custom: false },
+        { key: 'utilities', label: 'Utilities', shortLabel: 'Utilities', amount: 4500, val2026: 3600, min: 0, max: 20000, step: 250, color: '#0891b2', source: 'Cash Flow Sheet', custom: false },
+        { key: 'living_dining', label: 'Living & Dining', shortLabel: 'Living & Dining', amount: 150000, val2026: 120000, min: 50000, max: 250000, step: 2500, color: '#9333ea', source: 'Cash Flow Sheet', custom: false },
+        { key: 'sasha_tuition', label: 'Tuition (fixed)', shortLabel: 'Tuition', amount: 36000, val2026: 30000, min: 30000, max: 55000, step: 500, color: '#d97706', source: 'Private school', custom: false },
+        { key: 'nanny', label: 'Nanny (flexible)', shortLabel: 'Nanny', amount: 50000, val2026: 36000, min: 0, max: 100000, step: 1000, color: '#f59e0b', source: 'Cash Flow Sheet', custom: false },
+        { key: 'capital_projects', label: 'Home Capital Projects', shortLabel: 'Home Projects', amount: 50000, val2026: 25000, min: 0, max: 100000, step: 5000, color: '#ea580c', source: 'Capital Projects Ledger', custom: false },
+        { key: 'debt_payoffs', label: 'High-APR & 2027 0% Debt Cliffs', shortLabel: 'Debt Cliffs', amount: 48000, val2026: 42000, min: 0, max: 80000, step: 2500, color: '#e11d48', source: 'Liabilities Tab', custom: false },
+        { key: 'holidays_travel', label: 'Family Travel & Holidays', shortLabel: 'Travel & Holidays', amount: 30000, val2026: 24000, min: 0, max: 70000, step: 2500, color: '#7c3aed', source: 'Plan doc', custom: false }
+      ];
+
+      const ACTUALS_2026_NET_INCOME = [
+        { key: 'abhi_2026_net', label: 'Partner 1 2026 Net', shortLabel: 'P1 2026 Net', value: 200000, color: '#1d4ed8' },
+        { key: 'rachana_2026_net', label: 'Partner 2 2026 Net', shortLabel: 'P2 2026 Net', value: 180000, color: '#0891b2' }
+      ];
+
+      // =========================================================================
+      // 2. APPLICATION STATE + LOCALSTORAGE PERSISTENCE
+      // =========================================================================
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.income) && Array.isArray(parsed.expenses) && parsed.taxSettings) {
+              return {
+                income: parsed.income,
+                taxSettings: { ...DEFAULT_TAX_SETTINGS, ...parsed.taxSettings },
+                expenses: parsed.expenses,
+                flowMode: 'gross',
+                view: '2027',
+                period: 'annual',
+                selectedKey: null,
+                sidebarCollapsed: false,
+                selectedSwatch: CUSTOM_COLORS[0]
+              };
+            }
+          }
+        } catch (e) {}
+        return {
+          income: JSON.parse(JSON.stringify(DEFAULT_INCOME)),
+          taxSettings: { ...DEFAULT_TAX_SETTINGS },
+          expenses: JSON.parse(JSON.stringify(DEFAULT_EXPENSES)),
+          flowMode: 'gross',
+          view: '2027',
+          period: 'annual',
+          selectedKey: null,
+          sidebarCollapsed: false,
+          selectedSwatch: CUSTOM_COLORS[0]
+        };
+      }
+
+      const state = loadState();
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            income: state.income,
+            taxSettings: state.taxSettings,
+            expenses: state.expenses
+          }));
+        } catch (e) {}
+      }
+
+      // =========================================================================
+      // 3. EXACT 2027 TAX ENGINE (FEDERAL MFJ, CA MFJ + MHS, FICA, CA SDI)
+      // =========================================================================
+      const FED_BRACKETS_2027 = [
+        { limit: 25600, rate: 0.10 },
+        { limit: 104050, rate: 0.12 },
+        { limit: 218250, rate: 0.22 },
+        { limit: 416650, rate: 0.24 },
+        { limit: 529100, rate: 0.32 },
+        { limit: 793650, rate: 0.35 },
+        { limit: Infinity, rate: 0.37 }
+      ];
+
+      const CA_BRACKETS_2027 = [
+        { limit: 22912, rate: 0.01 },
+        { limit: 54314, rate: 0.02 },
+        { limit: 85722, rate: 0.04 },
+        { limit: 118996, rate: 0.06 },
+        { limit: 150394, rate: 0.08 },
+        { limit: 768218, rate: 0.093 },
+        { limit: 921854, rate: 0.103 },
+        { limit: 1536426, rate: 0.113 },
+        { limit: Infinity, rate: 0.123 }
+      ];
+
+      function calcProgressiveTax(taxable, brackets) {
+        let tax = 0;
+        let prev = 0;
+        const breakdown = [];
+        for (const b of brackets) {
+          if (taxable <= prev) break;
+          const slice = Math.min(taxable, b.limit) - prev;
+          const t = slice * b.rate;
+          tax += t;
+          breakdown.push({
+            label: b.limit === Infinity ? `${(b.rate * 100).toFixed(1)}% above ${fmtUSD.format(prev)}` : `${(b.rate * 100).toFixed(1)}% (${fmtCompact(prev, 'annual')}–${fmtCompact(b.limit, 'annual')})`,
+            taxableSlice: slice,
+            rate: b.rate,
+            tax: t
+          });
+          prev = b.limit;
+        }
+        return { total: tax, breakdown };
+      }
+
+      function computeTaxModel() {
+        const abhiGross = state.income.filter(d => d.person === 'abhi').reduce((s, d) => s + d.gross, 0);
+        const rachanaGross = state.income.filter(d => d.person === 'rachana').reduce((s, d) => s + d.gross, 0);
+        const totalGross = abhiGross + rachanaGross;
+
+        const abhi401k = Math.min(abhiGross, Math.max(0, state.taxSettings.abhi401k));
+        const rachana401k = Math.min(rachanaGross, Math.max(0, state.taxSettings.rachana401k));
+        const total401k = abhi401k + rachana401k;
+
+        // Federal Income Tax
+        const fedTaxable = Math.max(0, totalGross - total401k - state.taxSettings.fedDeduction);
+        const fedRes = calcProgressiveTax(fedTaxable, FED_BRACKETS_2027);
+        const fedTax = fedRes.total;
+
+        // California State Income Tax + 1% Mental Health Services Tax (> $1M CA taxable)
+        const caTaxable = Math.max(0, totalGross - total401k - state.taxSettings.caDeduction);
+        const caRes = calcProgressiveTax(caTaxable, CA_BRACKETS_2027);
+        const caMentalHealth = Math.max(0, caTaxable - 1000000) * 0.01;
+        const caTax = caRes.total + caMentalHealth;
+
+        // FICA: Social Security (6.2% capped at $192,300 PER PERSON) + Medicare (1.45% all + 0.9% > $250k combined)
+        const SS_CAP = 192300;
+        const ssAbhi = Math.min(abhiGross, SS_CAP) * 0.062;
+        const ssRachana = Math.min(rachanaGross, SS_CAP) * 0.062;
+        const ssTotal = ssAbhi + ssRachana;
+        const medBase = totalGross * 0.0145;
+        const medAddl = Math.max(0, totalGross - 250000) * 0.009;
+        const ficaTotal = ssTotal + medBase + medAddl;
+
+        // California SDI (1.4% uncapped on all gross wages)
+        const caSdi = totalGross * 0.014;
+
+        const fedAndCaTax = fedTax + caTax;
+        const payrollTax = ficaTotal + caSdi;
+        const totalTaxes = fedAndCaTax + payrollTax;
+        const effectiveTaxRate = totalGross > 0 ? (totalTaxes / totalGross) * 100 : 0;
+        const netTakeHome = Math.max(0, totalGross - totalTaxes - total401k);
+
+        // Allocate taxes & 401(k) proportionally per person so stream nets sum EXACTLY to netTakeHome
+        const sharedIncomeTaxRate = totalGross > 0 ? (fedAndCaTax + medBase + medAddl + caSdi) / totalGross : 0;
+        const abhiSSRate = abhiGross > 0 ? ssAbhi / abhiGross : 0;
+        const rachanaSSRate = rachanaGross > 0 ? ssRachana / rachanaGross : 0;
+        const abhi401kRate = abhiGross > 0 ? abhi401k / abhiGross : 0;
+        const rachana401kRate = rachanaGross > 0 ? rachana401k / rachanaGross : 0;
+
+        const streamDetails = {};
+        state.income.forEach(s => {
+          const ssRate = s.person === 'abhi' ? abhiSSRate : rachanaSSRate;
+          const k401Rate = s.person === 'abhi' ? abhi401kRate : rachana401kRate;
+          const estTax = s.gross * (sharedIncomeTaxRate + ssRate);
+          const est401k = s.gross * k401Rate;
+          const estNet = Math.max(0, s.gross - estTax - est401k);
+          streamDetails[s.key] = { gross: s.gross, tax: estTax, k401: est401k, net: estNet };
+        });
+
+        const totalOutflows = state.expenses.reduce((s, d) => s + d.amount, 0);
+        const surplus = netTakeHome - totalOutflows;
+        const netSavingsRate = netTakeHome > 0 ? (surplus / netTakeHome) * 100 : 0;
+        const totalWealthSaved = surplus + total401k;
+
+        // 2026 Actuals summary
+        const inc2026 = ACTUALS_2026_NET_INCOME.reduce((s, d) => s + d.value, 0);
+        const exp2026 = state.expenses.reduce((s, d) => s + (d.val2026 || 0), 0);
+        const sur2026 = inc2026 - exp2026;
+        const rate2026 = inc2026 > 0 ? (sur2026 / inc2026) * 100 : 0;
+
+        return {
+          abhiGross, rachanaGross, totalGross,
+          abhi401k, rachana401k, total401k,
+          fedTaxable, fedTax, fedBreakdown: fedRes.breakdown,
+          caTaxable, caTax, caBaseTax: caRes.total, caMentalHealth, caBreakdown: caRes.breakdown,
+          ssAbhi, ssRachana, ssTotal, medBase, medAddl, ficaTotal, caSdi,
+          fedAndCaTax, payrollTax, totalTaxes, effectiveTaxRate,
+          netTakeHome, streamDetails,
+          totalOutflows, surplus, netSavingsRate, totalWealthSaved,
+          inc2026, exp2026, sur2026, rate2026
+        };
+      }
+
+      // =========================================================================
+      // 4. FORMATTING & HELPERS
+      // =========================================================================
+      const fmtUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+
+      function fmtMoney(val, period = state.period) {
+        const n = period === 'monthly' ? Math.round(val / 12) : Math.round(val);
+        return fmtUSD.format(n);
+      }
+
+      function fmtCompact(val, period = state.period) {
+        const n = period === 'monthly' ? val / 12 : val;
+        const abs = Math.abs(n);
+        const sign = n < 0 ? '-' : '';
+        if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(abs % 1000 === 0 ? 0 : 1)}K`;
+        return fmtUSD.format(Math.round(n));
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove('show'), 3200);
+      }
+
+      // =========================================================================
+      // 5. KPI & SIDEBAR TAX SUMMARY UPDATES
+      // =========================================================================
+      function updateKPIs(m) {
+        const unit = state.period === 'monthly' ? '/mo' : '/yr';
+        const is2026 = state.view === '2026';
+
+        document.getElementById('kpi-gross-title').textContent = is2026 ? '2026 Est. Gross Income' : '2027 Total Gross Income';
+        document.getElementById('kpi-gross-val').textContent = is2026 ? fmtMoney(m.inc2026 * 1.52) : fmtMoney(m.totalGross);
+        document.getElementById('kpi-gross-unit').textContent = unit;
+        document.getElementById('kpi-gross-sub').textContent = is2026
+          ? 'Prior-year transition'
+          : `Partner 1 ${fmtCompact(m.abhiGross)} • Partner 2 ${fmtCompact(m.rachanaGross)}`;
+
+        document.getElementById('kpi-tax-rate').textContent = `${m.effectiveTaxRate.toFixed(1)}%`;
+        document.getElementById('kpi-tax-val').textContent = fmtMoney(m.totalTaxes);
+        document.getElementById('kpi-tax-unit').textContent = unit;
+        document.getElementById('kpi-tax-sub').textContent = `Fed ${fmtCompact(m.fedTax)} • CA ${fmtCompact(m.caTax)} • FICA/SDI ${fmtCompact(m.payrollTax)}`;
+
+        const activeNet = is2026 ? m.inc2026 : m.netTakeHome;
+        const activeOut = is2026 ? m.exp2026 : m.totalOutflows;
+        const activeSur = is2026 ? m.sur2026 : m.surplus;
+        const activeRate = is2026 ? m.rate2026 : m.netSavingsRate;
+
+        document.getElementById('kpi-net-title').textContent = is2026 ? '2026 Actual Net Income' : 'Net Take-Home Cash';
+        document.getElementById('kpi-net-val').textContent = fmtMoney(activeNet);
+        document.getElementById('kpi-net-unit').textContent = unit;
+        document.getElementById('kpi-net-sub').textContent = is2026
+          ? 'From 2026 Cash Flow Sheet'
+          : `Excl. ${fmtMoney(m.total401k)} Pre-Tax 401(k)`;
+
+        document.getElementById('kpi-out-title').textContent = is2026 ? '2026 Actual Outflows' : '2027 Total Outflows';
+        document.getElementById('kpi-out-val').textContent = fmtMoney(activeOut);
+        document.getElementById('kpi-out-unit').textContent = unit;
+        document.getElementById('kpi-out-badge').textContent = `${state.expenses.length} Categories`;
+        const outPct = activeNet > 0 ? (activeOut / activeNet) * 100 : 0;
+        document.getElementById('kpi-out-sub').textContent = `${outPct.toFixed(1)}% of Net Take-Home`;
+
+        const surCard = document.getElementById('kpi-surplus-card');
+        const surTitle = document.getElementById('kpi-surplus-title');
+        const rateBadge = document.getElementById('kpi-rate-badge');
+        const wealthSub = document.getElementById('kpi-wealth-sub');
+
+        if (activeSur >= 0) {
+          surCard.className = 'kpi-card kpi-surplus';
+          surTitle.style.color = 'var(--emerald-text)';
+          surTitle.textContent = is2026 ? '2026 Investable Surplus' : 'Investable Surplus';
+          document.getElementById('kpi-surplus-val').textContent = fmtMoney(activeSur);
+          rateBadge.className = 'badge badge-emerald tabular-nums';
+          rateBadge.textContent = `${activeRate.toFixed(1)}% Net`;
+          wealthSub.style.color = 'var(--emerald-text)';
+          wealthSub.textContent = is2026
+            ? `vs. 2027 Target: ${m.netSavingsRate.toFixed(1)}%`
+            : `Total Wealth Saved (incl. 401k): ${fmtMoney(m.totalWealthSaved)}`;
+        } else {
+          surCard.className = 'kpi-card kpi-deficit';
+          surTitle.style.color = 'var(--rose-text)';
+          surTitle.textContent = 'Annual Deficit';
+          document.getElementById('kpi-surplus-val').textContent = '-' + fmtMoney(Math.abs(activeSur));
+          rateBadge.className = 'badge badge-rose tabular-nums';
+          rateBadge.textContent = `${activeRate.toFixed(1)}% Net`;
+          wealthSub.style.color = 'var(--rose-text)';
+          wealthSub.textContent = `Outflows exceed Net Cash by ${fmtMoney(Math.abs(activeSur))}`;
+        }
+        document.getElementById('kpi-surplus-unit').textContent = unit;
+        document.getElementById('kpi-rate-bar').style.width = `${Math.max(0, Math.min(100, activeRate))}%`;
+
+        // Sidebar totals & Tax Summary
+        document.getElementById('side-gross-total').textContent = fmtMoney(m.totalGross, 'annual');
+        document.getElementById('side-exp-total').textContent = fmtMoney(m.totalOutflows, 'annual');
+        document.getElementById('sum-eff-rate').textContent = `${m.effectiveTaxRate.toFixed(1)}% Eff.`;
+        document.getElementById('sum-fed').textContent = fmtMoney(m.fedTax, 'annual');
+        document.getElementById('sum-ca').textContent = fmtMoney(m.caTax, 'annual');
+        document.getElementById('sum-fica').textContent = fmtMoney(m.ficaTotal, 'annual');
+        document.getElementById('sum-sdi').textContent = fmtMoney(m.caSdi, 'annual');
+        document.getElementById('sum-401k').textContent = fmtMoney(m.total401k, 'annual');
+
+        // Update auto-calculated Net badges on each income stream slider
+        state.income.forEach(s => {
+          const netEl = document.getElementById(`net-badge-${s.key}`);
+          if (netEl && m.streamDetails[s.key]) {
+            netEl.textContent = `Net ≈ ${fmtCompact(m.streamDetails[s.key].net, 'annual')}`;
+          }
+        });
+      }
+
+      // =========================================================================
+      // 6. SIDEBAR SLIDERS & CUSTOM EXPENSE FORM
+      // =========================================================================
+      function buildIncomeSliders() {
+        const el = document.getElementById('income-sliders');
+        el.innerHTML = '';
+        state.income.forEach(item => {
+          const div = document.createElement('div');
+          div.className = 'slider-item';
+          div.innerHTML = `
+            <div class="slider-row">
+              <label class="slider-label" for="rng-${item.key}" title="${item.label}">
+                <span class="dot" style="background:${item.color};"></span>
+                <span class="trunc">${item.label}</span>
+              </label>
+              <div class="num-input-wrap">
+                <span>$</span>
+                <input id="num-${item.key}" class="num-input tabular-nums" type="number" min="0" max="1500000" step="${item.step}" value="${item.gross}" />
+              </div>
+            </div>
+            <input id="rng-${item.key}" class="wealth-range" type="range" min="${item.min}" max="${item.max}" step="${item.step}" value="${Math.min(item.max, item.gross)}" />
+            <div class="slider-meta tabular-nums">
+              <span>Gross: ${fmtMoney(item.gross, 'monthly')}/mo</span>
+              <span id="net-badge-${item.key}" class="badge badge-teal">Net ≈ $0</span>
+            </div>
+          `;
+          el.appendChild(div);
+
+          const rng = div.querySelector(`#rng-${item.key}`);
+          const num = div.querySelector(`#num-${item.key}`);
+          const grossMo = div.querySelector('.slider-meta span:first-child');
+
+          rng.addEventListener('input', (e) => {
+            item.gross = Number(e.target.value);
+            num.value = item.gross;
+            grossMo.textContent = `Gross: ${fmtMoney(item.gross, 'monthly')}/mo`;
+            saveState();
+            updateAll();
+          });
+
+          num.addEventListener('change', (e) => {
+            let v = Number(e.target.value);
+            if (Number.isNaN(v) || v < 0) v = item.gross;
+            item.gross = v;
+            rng.value = Math.min(item.max, Math.max(item.min, v));
+            grossMo.textContent = `Gross: ${fmtMoney(item.gross, 'monthly')}/mo`;
+            saveState();
+            updateAll();
+          });
+        });
+      }
+
+      function buildExpenseSliders() {
+        const el = document.getElementById('expense-sliders');
+        el.innerHTML = '';
+        state.expenses.forEach(item => {
+          const maxVal = Math.max(item.max || 100000, item.amount * 1.5, 50000);
+          const div = document.createElement('div');
+          div.className = 'slider-item';
+          div.innerHTML = `
+            <div class="slider-row">
+              <label class="slider-label" for="rng-${item.key}" title="${item.label}">
+                <span class="dot" style="background:${item.color};"></span>
+                <span class="trunc">${item.label}</span>
+                ${item.custom ? '<span class="badge badge-purple" style="padding:1px 5px;font-size:9px;">Custom</span>' : ''}
+              </label>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <button type="button" class="ren-btn" data-ren="${item.key}" title="Rename category" aria-label="Rename category" style="background:none;border:1px solid var(--border-subtle);border-radius:6px;cursor:pointer;color:var(--text-muted);width:24px;height:24px;line-height:1;font-size:12px;flex:none;">✎</button>
+                <div class="num-input-wrap">
+                  <span>$</span>
+                  <input id="num-${item.key}" class="num-input tabular-nums" type="number" min="0" max="1000000" step="${item.step || 1000}" value="${item.amount}" />
+                </div>
+                <button type="button" class="del-btn" data-del="${item.key}" title="Remove category">×</button>
+              </div>
+            </div>
+            <input id="rng-${item.key}" class="wealth-range" type="range" min="${item.min || 0}" max="${maxVal}" step="${item.step || 1000}" value="${Math.min(maxVal, item.amount)}" />
+            <div class="slider-meta tabular-nums">
+              <span>${fmtCompact(item.min || 0, 'annual')}</span>
+              <span id="hint-${item.key}">${fmtMoney(item.amount, 'monthly')}/mo</span>
+              <span>${fmtCompact(maxVal, 'annual')}</span>
+            </div>
+          `;
+          el.appendChild(div);
+
+          const rng = div.querySelector(`#rng-${item.key}`);
+          const num = div.querySelector(`#num-${item.key}`);
+          const hint = div.querySelector(`#hint-${item.key}`);
+
+          rng.addEventListener('input', (e) => {
+            item.amount = Number(e.target.value);
+            num.value = item.amount;
+            hint.textContent = `${fmtMoney(item.amount, 'monthly')}/mo`;
+            saveState();
+            updateAll();
+          });
+
+          num.addEventListener('change', (e) => {
+            let v = Number(e.target.value);
+            if (Number.isNaN(v) || v < 0) v = item.amount;
+            item.amount = v;
+            rng.value = Math.min(maxVal, Math.max(item.min || 0, v));
+            hint.textContent = `${fmtMoney(item.amount, 'monthly')}/mo`;
+            saveState();
+            updateAll();
+          });
+
+          const renBtn = div.querySelector(`[data-ren="${item.key}"]`);
+          if (renBtn) {
+            renBtn.addEventListener('click', () => {
+              const labelEl = div.querySelector('.slider-label');
+              if (!labelEl || div.querySelector('.rename-input')) return;
+              const input = document.createElement('input');
+              input.type = 'text';
+              input.className = 'rename-input';
+              input.value = item.label;
+              input.setAttribute('aria-label', 'Category name');
+              input.style.cssText = 'flex:1;min-width:0;font-size:13px;padding:3px 7px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-surface);color:var(--text-primary);';
+              labelEl.style.display = 'none';
+              labelEl.parentNode.insertBefore(input, labelEl);
+              input.focus();
+              input.select();
+              let done = false;
+              const commit = (save) => {
+                if (done) return;
+                done = true;
+                if (save) {
+                  const clean = input.value.trim();
+                  if (clean) {
+                    item.label = clean;
+                    item.shortLabel = clean.length > 18 ? clean.slice(0, 17) + '…' : clean;
+                    saveState();
+                    showToast(`Renamed to "${clean}"`);
+                  }
+                }
+                buildExpenseSliders();
+                updateAll();
+              };
+              input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+                else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+              });
+              input.addEventListener('blur', () => commit(true));
+            });
+          }
+
+          const delBtn = div.querySelector(`[data-del="${item.key}"]`);
+          if (delBtn) {
+            delBtn.addEventListener('click', () => {
+              state.expenses = state.expenses.filter(x => x.key !== item.key);
+              saveState();
+              buildExpenseSliders();
+              updateAll();
+              showToast(`Removed "${item.label}"`);
+            });
+          }
+        });
+      }
+
+      function addCustomExpense(name, amount, color) {
+        const cleanName = (name || '').trim();
+        const amt = Number(amount);
+        if (!cleanName) { showToast('Please enter a category name.'); return; }
+        if (Number.isNaN(amt) || amt <= 0) { showToast('Please enter a valid annual amount > $0.'); return; }
+
+        const key = 'custom_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        state.expenses.push({
+          key,
+          label: cleanName,
+          shortLabel: cleanName.length > 18 ? cleanName.slice(0, 17) + '…' : cleanName,
+          amount: Math.round(amt),
+          val2026: 0,
+          min: 0,
+          max: Math.max(50000, Math.round(amt * 2)),
+          step: 1000,
+          color: color || state.selectedSwatch,
+          source: 'Custom Scenario',
+          custom: true
+        });
+
+        saveState();
+        buildExpenseSliders();
+        updateAll();
+        showToast(`Added "${cleanName}" (${fmtMoney(amt, 'annual')}/yr) to Sankey`);
+      }
+
+      // =========================================================================
+      // 7. PURE VANILLA SVG SANKEY ENGINE (4-COL GROSS-TO-NET & 3-COL NET ONLY)
+      // =========================================================================
+      function svgEl(tag, attrs = {}) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        return el;
+      }
+
+      function renderSankey(m) {
+        if (state.view === 'diff') return;
+
+        const container = document.getElementById('sankey-resizable');
+        const svg = document.getElementById('sankey-svg');
+        const width = Math.max(340, container.clientWidth);
+        const height = Math.max(380, container.clientHeight);
+
+        document.getElementById('dim-readout').textContent = '';
+
+        svg.innerHTML = '';
+        svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        svg.setAttribute('width', width);
+        svg.setAttribute('height', height);
+
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const textMain = isDark ? '#f8fafc' : '#0f172a';
+        const textMuted = isDark ? '#94a3b8' : '#64748b';
+        const hubColor = isDark ? '#334155' : '#0f172a';
+
+        const is2026 = state.view === '2026';
+        const use4Col = !is2026 && state.flowMode === 'gross';
+
+        const isNarrow = width < 760;
+        const isCompact = height < 520;
+        const nodeW = isNarrow ? 13 : 16;
+        const topPad = isCompact ? 38 : 48;
+        const botPad = isCompact ? 20 : 28;
+        const innerH = Math.max(200, height - topPad - botPad);
+        const gap = isCompact ? 8 : 12;
+
+        const allNodes = [];
+        const allLinks = [];
+        let baseDenominator = use4Col ? m.totalGross : (is2026 ? m.inc2026 : m.netTakeHome);
+        baseDenominator = Math.max(1, baseDenominator);
+
+        function ribbonD(x0, sy0, sy1, x1, ty0, ty1) {
+          const xi = (x0 + x1) / 2;
+          return `M ${x0},${sy0} C ${xi},${sy0} ${xi},${ty0} ${x1},${ty0} L ${x1},${ty1} C ${xi},${ty1} ${xi},${sy1} ${x0},${sy1} Z`;
+        }
+
+        if (use4Col) {
+          // ----------------- 4-COLUMN FULL GROSS-TO-NET SANKEY -----------------
+          const leftMargin = isNarrow ? 12 : Math.min(200, Math.max(145, width * 0.17));
+          const rightMargin = isNarrow ? 12 : Math.min(210, Math.max(150, width * 0.18));
+          const usableW = Math.max(220, width - leftMargin - rightMargin - nodeW);
+
+          const x0 = leftMargin;
+          const x1 = leftMargin + usableW * 0.30;
+          const x2 = leftMargin + usableW * 0.62;
+          const x3 = leftMargin + usableW;
+
+          const col1Items = state.income.filter(d => d.gross > 0).map(d => ({
+            key: d.key, label: d.label, shortLabel: d.shortLabel, value: d.gross, color: d.color, col: 0
+          }));
+
+          const col3Items = [
+            { key: 'tax_fed_ca', label: 'Federal & CA State Taxes', shortLabel: 'Fed & CA Tax', value: m.fedAndCaTax, color: '#e11d48', col: 2 },
+            { key: 'tax_payroll', label: 'FICA & CA SDI', shortLabel: 'FICA & SDI', value: m.payrollTax, color: '#f43f5e', col: 2 },
+            { key: 'savings_401k', label: 'Pre-Tax 401(k) Savings', shortLabel: '401(k) Savings', value: m.total401k, color: '#0d9488', col: 2 },
+            { key: 'net_hub', label: 'Net Take-Home Cash', shortLabel: 'Net Cash', value: m.netTakeHome, color: '#0284c7', col: 2 }
+          ].filter(d => d.value > 0);
+
+          const col4Items = [];
+          if (m.surplus > 0) {
+            col4Items.push({ key: 'investable_surplus', label: 'Investable Surplus', shortLabel: 'Surplus', value: m.surplus, color: '#10b981', col: 3, isSurplus: true });
+          }
+          state.expenses.filter(d => d.amount > 0).forEach(d => {
+            col4Items.push({ key: d.key, label: d.label, shortLabel: d.shortLabel, value: d.amount, color: d.color, col: 3 });
+          });
+
+          const maxItems = Math.max(col1Items.length, col3Items.length, col4Items.length);
+          const availH = Math.max(140, innerH - gap * Math.max(0, maxItems - 1));
+          const poolMax = Math.max(m.totalGross, m.totalOutflows + m.totalTaxes + m.total401k, 1);
+          const scale = availH / poolMax;
+
+          function stackCol(items, x, yStartOverride = null) {
+            const totalH = items.reduce((s, d) => s + Math.max(6, d.value * scale), 0) + gap * Math.max(0, items.length - 1);
+            let y = yStartOverride !== null ? yStartOverride : topPad + (innerH - totalH) / 2;
+            return items.map(d => {
+              const h = Math.max(6, d.value * scale);
+              const node = { ...d, x0: x, x1: x + nodeW, y0: y, y1: y + h, h };
+              y += h + gap;
+              return node;
+            });
+          }
+
+          const c1Nodes = stackCol(col1Items, x0);
+          const grossH = Math.max(40, m.totalGross * scale);
+          const grossNode = {
+            key: 'gross_hub', label: 'Total Gross Income', shortLabel: 'Total Gross',
+            value: m.totalGross, color: hubColor, col: 1,
+            x0: x1, x1: x1 + nodeW, y0: topPad + (innerH - grossH) / 2, y1: topPad + (innerH + grossH) / 2, h: grossH
+          };
+          const c3Nodes = stackCol(col3Items, x2);
+          const netNode = c3Nodes.find(n => n.key === 'net_hub');
+
+          // Align Col 4 cleanly
+          const c4Nodes = stackCol(col4Items, x3);
+
+          // Links: Col 1 -> Col 2 (Gross Hub)
+          let off1 = grossNode.y0;
+          c1Nodes.forEach(src => {
+            const lh = (src.value / Math.max(1, m.totalGross)) * grossNode.h;
+            allLinks.push({ source: src, target: grossNode, value: src.value, sy0: src.y0, sy1: src.y1, ty0: off1, ty1: off1 + lh, color: src.color, focusKey: src.key });
+            off1 += lh;
+          });
+
+          // Links: Col 2 (Gross Hub) -> Col 3
+          let off2 = grossNode.y0;
+          c3Nodes.forEach(tgt => {
+            const lh = (tgt.value / Math.max(1, m.totalGross)) * grossNode.h;
+            allLinks.push({ source: grossNode, target: tgt, value: tgt.value, sy0: off2, sy1: off2 + lh, ty0: tgt.y0, ty1: tgt.y1, color: tgt.color, focusKey: tgt.key });
+            off2 += lh;
+          });
+
+          // Links: Col 3 (Net Cash) -> Col 4 (Outflows + Surplus)
+          if (netNode && c4Nodes.length > 0) {
+            const c4Sum = c4Nodes.reduce((s, d) => s + d.value, 0);
+            let off3 = netNode.y0;
+            c4Nodes.forEach(tgt => {
+              const lh = (tgt.value / Math.max(1, c4Sum)) * netNode.h;
+              allLinks.push({ source: netNode, target: tgt, value: tgt.value, sy0: off3, sy1: off3 + lh, ty0: tgt.y0, ty1: tgt.y1, color: tgt.color, focusKey: tgt.key });
+              off3 += lh;
+            });
+          }
+
+          allNodes.push(...c1Nodes, grossNode, ...c3Nodes, ...c4Nodes);
+
+        } else {
+          // ----------------- 3-COLUMN NET CASH FLOW ONLY SANKEY -----------------
+          const sideMargin = isNarrow ? 14 : Math.min(220, Math.max(155, width * 0.21));
+          const xLeft = sideMargin;
+          const xRight = width - sideMargin - nodeW;
+          const xCenter = (xLeft + xRight) / 2;
+
+          const totalInc = is2026 ? m.inc2026 : m.netTakeHome;
+          const totalExp = is2026 ? m.exp2026 : m.totalOutflows;
+          const sur = Math.max(0, totalInc - totalExp);
+          const def = Math.max(0, totalExp - totalInc);
+          const pool = Math.max(totalInc, totalExp, 1);
+
+          const leftItems = is2026
+            ? ACTUALS_2026_NET_INCOME.map(d => ({ ...d, col: 0 }))
+            : state.income.filter(d => m.streamDetails[d.key].net > 0).map(d => ({
+                key: d.key, label: d.label + ' (Net)', shortLabel: d.shortLabel, value: m.streamDetails[d.key].net, color: d.color, col: 0
+              }));
+
+          if (def > 0) leftItems.push({ key: 'deficit_node', label: 'Cash Deficit', shortLabel: 'Deficit', value: def, color: '#f43f5e', col: 0 });
+
+          const rightItems = [];
+          if (sur > 0) rightItems.push({ key: 'investable_surplus', label: 'Investable Surplus', shortLabel: 'Surplus', value: sur, color: '#10b981', col: 3, isSurplus: true });
+          state.expenses.forEach(d => {
+            const v = is2026 ? (d.val2026 || 0) : d.amount;
+            if (v > 0) rightItems.push({ key: d.key, label: d.label, shortLabel: d.shortLabel, value: v, color: d.color, col: 3 });
+          });
+
+          const maxC = Math.max(leftItems.length, rightItems.length);
+          const availH = Math.max(140, innerH - gap * Math.max(0, maxC - 1));
+          const scale = availH / pool;
+
+          function stack3(items, x) {
+            const totalH = items.reduce((s, d) => s + Math.max(6, d.value * scale), 0) + gap * Math.max(0, items.length - 1);
+            let y = topPad + (innerH - totalH) / 2;
+            return items.map(d => {
+              const h = Math.max(6, d.value * scale);
+              const node = { ...d, x0: x, x1: x + nodeW, y0: y, y1: y + h, h };
+              y += h + gap;
+              return node;
+            });
+          }
+
+          const lNodes = stack3(leftItems, xLeft);
+          const rNodes = stack3(rightItems, xRight);
+          const cH = Math.max(44, pool * scale);
+          const cNode = {
+            key: 'net_hub', label: is2026 ? 'Total 2026 Net Income' : 'Total 2027 Net Take-Home', shortLabel: 'Total Net',
+            value: totalInc, color: hubColor, col: 1,
+            x0: xCenter, x1: xCenter + nodeW, y0: topPad + (innerH - cH) / 2, y1: topPad + (innerH + cH) / 2, h: cH
+          };
+
+          let offL = cNode.y0;
+          lNodes.forEach(src => {
+            const lh = (src.value / pool) * cNode.h;
+            allLinks.push({ source: src, target: cNode, value: src.value, sy0: src.y0, sy1: src.y1, ty0: offL, ty1: offL + lh, color: src.color, focusKey: src.key });
+            offL += lh;
+          });
+
+          let offR = cNode.y0;
+          rNodes.forEach(tgt => {
+            const lh = (tgt.value / pool) * cNode.h;
+            allLinks.push({ source: cNode, target: tgt, value: tgt.value, sy0: offR, sy1: offR + lh, ty0: tgt.y0, ty1: tgt.y1, color: tgt.color, focusKey: tgt.key });
+            offR += lh;
+          });
+
+          allNodes.push(...lNodes, cNode, ...rNodes);
+        }
+
+        // Render Gradients, Links, Nodes, Labels
+        const defs = svgEl('defs');
+        allLinks.forEach((l, i) => {
+          const grad = svgEl('linearGradient', { id: `sg-${i}`, gradientUnits: 'userSpaceOnUse', x1: l.source.x1, x2: l.target.x0 });
+          grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': l.source.color, 'stop-opacity': '0.35' }));
+          grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': l.target.color, 'stop-opacity': '0.42' }));
+          defs.appendChild(grad);
+        });
+        svg.appendChild(defs);
+
+        const linkG = svgEl('g');
+        const nodeG = svgEl('g');
+        const labelG = svgEl('g');
+        svg.appendChild(linkG);
+        svg.appendChild(nodeG);
+        svg.appendChild(labelG);
+
+        const linkEls = [];
+        const nodeEls = [];
+
+        function setHighlight(key) {
+          if (!key) {
+            linkEls.forEach(x => x.el.setAttribute('opacity', '1'));
+            nodeEls.forEach(x => x.el.setAttribute('opacity', '1'));
+            return;
+          }
+          linkEls.forEach(x => {
+            const hit = x.data.source.key === key || x.data.target.key === key;
+            x.el.setAttribute('opacity', hit ? '1' : '0.14');
+          });
+          nodeEls.forEach(x => {
+            const hit = x.data.key === key || x.data.key === 'gross_hub' || x.data.key === 'net_hub';
+            x.el.setAttribute('opacity', hit ? '1' : '0.32');
+          });
+        }
+
+        allLinks.forEach((l, i) => {
+          const p = svgEl('path', {
+            class: 'sankey-link',
+            d: ribbonD(l.source.x1, l.sy0, l.sy1, l.target.x0, l.ty0, l.ty1),
+            fill: `url(#sg-${i})`,
+            opacity: '1'
+          });
+          const title = `${l.source.shortLabel} → ${l.target.shortLabel}`;
+          p.addEventListener('mouseenter', (e) => { setHighlight(l.focusKey); showTooltip(e, title, l.value, baseDenominator, use4Col ? '% of Gross:' : '% of Net:'); });
+          p.addEventListener('mousemove', positionTooltip);
+          p.addEventListener('mouseleave', () => { setHighlight(null); hideTooltip(); });
+          p.addEventListener('click', () => openInspector(l.focusKey, m));
+          linkG.appendChild(p);
+          linkEls.push({ el: p, data: l });
+        });
+
+        allNodes.forEach(n => {
+          const isSel = state.selectedKey === n.key;
+          const rect = svgEl('rect', {
+            class: 'sankey-node-rect',
+            x: n.x0, y: n.y0, width: nodeW, height: Math.max(4, n.h), rx: 4,
+            fill: n.color,
+            stroke: isSel ? '#f59e0b' : 'none',
+            'stroke-width': isSel ? '3' : '0'
+          });
+          rect.addEventListener('mouseenter', (e) => { setHighlight(n.key); showTooltip(e, n.label, n.value, baseDenominator, use4Col ? '% of Gross:' : '% of Net:'); });
+          rect.addEventListener('mousemove', positionTooltip);
+          rect.addEventListener('mouseleave', () => { setHighlight(null); hideTooltip(); });
+          rect.addEventListener('click', () => openInspector(n.key, m));
+          nodeG.appendChild(rect);
+          nodeEls.push({ el: rect, data: n });
+
+          // Label placement by column
+          const pct = ((n.value / baseDenominator) * 100).toFixed(1);
+          const midY = (n.y0 + n.y1) / 2;
+
+          if (n.col === 1) {
+            // Center/Gross hub label above node
+            const t1 = svgEl('text', { x: n.x0 + nodeW / 2, y: Math.max(15, n.y0 - 20), 'text-anchor': 'middle', 'font-size': isNarrow ? '10.5' : '11.5', 'font-weight': '700', fill: textMain, style: 'pointer-events:none;' });
+            t1.textContent = n.label;
+            labelG.appendChild(t1);
+            const t2 = svgEl('text', { x: n.x0 + nodeW / 2, y: Math.max(29, n.y0 - 6), 'text-anchor': 'middle', 'font-size': isNarrow ? '10' : '11', 'font-weight': '600', fill: textMuted, style: 'pointer-events:none;' });
+            t2.textContent = `${fmtMoney(n.value)}${state.period === 'monthly' ? '/mo' : '/yr'}`;
+            labelG.appendChild(t2);
+          } else if (n.col === 2) {
+            // Middle-right column (Taxes, 401k, Net Cash) — place label just to the left of node or above if narrow
+            const tx = n.x0 - 8;
+            const t1 = svgEl('text', { x: tx, y: midY - 1, 'text-anchor': 'end', 'font-size': isNarrow ? '9.5' : '11', 'font-weight': '700', fill: textMain, style: 'pointer-events:none;' });
+            t1.textContent = isNarrow ? n.shortLabel : n.label;
+            labelG.appendChild(t1);
+            const t2 = svgEl('text', { x: tx, y: midY + 12, 'text-anchor': 'end', 'font-size': isNarrow ? '9' : '10', 'font-weight': '600', fill: textMuted, style: 'pointer-events:none;' });
+            t2.textContent = `${fmtCompact(n.value)} (${pct}%)`;
+            labelG.appendChild(t2);
+          } else {
+            // Leftmost (col 0) or Rightmost (col 3)
+            const isLeft = n.col === 0;
+            const tx = isNarrow ? (isLeft ? n.x1 + 6 : n.x0 - 6) : (isLeft ? n.x0 - 10 : n.x1 + 10);
+            const anchor = isNarrow ? (isLeft ? 'start' : 'end') : (isLeft ? 'end' : 'start');
+            const nameTxt = isNarrow ? n.shortLabel : n.label;
+
+            if (n.h < 22) {
+              const t = svgEl('text', { x: tx, y: midY + 4, 'text-anchor': anchor, 'font-size': isNarrow ? '9.5' : '10.5', 'font-weight': n.isSurplus ? '700' : '600', fill: n.isSurplus ? '#10b981' : textMain, style: 'pointer-events:none;' });
+              t.textContent = `${nameTxt} • ${fmtCompact(n.value)}`;
+              labelG.appendChild(t);
+            } else {
+              const t1 = svgEl('text', { x: tx, y: midY - 1, 'text-anchor': anchor, 'font-size': isNarrow ? '10' : '11.5', 'font-weight': n.isSurplus ? '700' : '600', fill: n.isSurplus ? '#10b981' : textMain, style: 'pointer-events:none;' });
+              t1.textContent = nameTxt;
+              labelG.appendChild(t1);
+              const t2 = svgEl('text', { x: tx, y: midY + 12, 'text-anchor': anchor, 'font-size': isNarrow ? '9' : '10.5', 'font-weight': '500', fill: n.isSurplus ? '#059669' : textMuted, style: 'pointer-events:none;' });
+              t2.textContent = `${fmtMoney(n.value)} (${pct}%)`;
+              labelG.appendChild(t2);
+            }
+          }
+        });
+      }
+
+      // =========================================================================
+      // 8. 2026 VS 2027 DIFF VIEW
+      // =========================================================================
+      function renderDiffView(m) {
+        if (state.view !== 'diff') return;
+
+        document.getElementById('bridge-2026-rate').textContent = `${m.rate2026.toFixed(1)}%`;
+        document.getElementById('bridge-2026-surplus').textContent = `${fmtMoney(m.sur2026)} surplus on ${fmtMoney(m.inc2026)} net`;
+        document.getElementById('bridge-2027-rate').textContent = `${m.netSavingsRate.toFixed(1)}%`;
+        document.getElementById('bridge-2027-surplus').textContent = `${fmtMoney(m.surplus)} surplus on ${fmtMoney(m.netTakeHome)} net`;
+
+        const pts = m.netSavingsRate - m.rate2026;
+        const dSur = m.surplus - m.sur2026;
+        document.getElementById('bridge-delta-pts').textContent = `${pts >= 0 ? '+' : ''}${pts.toFixed(1)} pts`;
+        document.getElementById('bridge-delta-dollars').textContent = `${dSur >= 0 ? '+' : ''}${fmtMoney(dSur)}${state.period === 'monthly' ? '/mo' : '/yr'}`;
+
+        const rows = [
+          { key: 'net_hub', label: 'Total Net Take-Home Cash', v26: m.inc2026, v27: m.netTakeHome, color: '#0284c7', kind: 'income' },
+          ...state.expenses.map(e => ({ key: e.key, label: e.label, v26: e.val2026 || 0, v27: e.amount, color: e.color, kind: 'expense' })),
+          { key: 'investable_surplus', label: 'Investable Surplus', v26: m.sur2026, v27: m.surplus, color: '#10b981', kind: 'surplus' }
+        ];
+
+        const maxV = Math.max(...rows.map(r => Math.max(Math.abs(r.v26), Math.abs(r.v27))), 1);
+        const list = document.getElementById('diff-bar-list');
+        list.innerHTML = '';
+
+        rows.forEach(r => {
+          const delta = r.v27 - r.v26;
+          const pct = r.v26 !== 0 ? (delta / Math.abs(r.v26)) * 100 : 100;
+          const good = r.kind === 'expense' ? delta <= 0 : delta >= 0;
+          const bCls = good ? 'badge-emerald' : (r.kind === 'expense' ? 'badge-amber' : 'badge-rose');
+
+          const el = document.createElement('div');
+          el.className = 'diff-bar-row';
+          el.innerHTML = `
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;">
+              <span class="dot" style="background:${r.color};"></span>
+              <span>${r.label}</span>
+            </div>
+            <div class="paired-bars">
+              <div class="bar-line tabular-nums">
+                <span style="width:34px;">2026</span>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (Math.abs(r.v26)/maxV)*100)}%;background:#94a3b8;"></div></div>
+                <span style="width:68px;text-align:right;">${fmtCompact(r.v26)}</span>
+              </div>
+              <div class="bar-line tabular-nums">
+                <span style="width:34px;font-weight:600;color:var(--text-primary);">2027</span>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (Math.abs(r.v27)/maxV)*100)}%;background:${r.color};"></div></div>
+                <span style="width:68px;text-align:right;font-weight:600;color:var(--text-primary);">${fmtCompact(r.v27)}</span>
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <span class="badge ${bCls} tabular-nums">${delta >= 0 ? '+' : ''}${fmtCompact(delta)} (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)</span>
+            </div>
+          `;
+          el.addEventListener('click', () => openInspector(r.key, m));
+          list.appendChild(el);
+        });
+      }
+
+      // =========================================================================
+      // 9. PROVENANCE & TAX INSPECTOR DRAWER
+      // =========================================================================
+      function openInspector(key, m) {
+        hideTooltip(); // clear the hover tooltip so it doesn't freeze over the drawer
+        state.selectedKey = key;
+        if (state.view !== 'diff') renderSankey(m);
+
+        const titleEl = document.getElementById('drawer-title');
+        const badgesEl = document.getElementById('drawer-badges');
+        const annEl = document.getElementById('drawer-annual');
+        const moEl = document.getElementById('drawer-monthly');
+        const pctGEl = document.getElementById('drawer-pct-gross');
+        const pctNEl = document.getElementById('drawer-pct-net');
+        const calloutEl = document.getElementById('drawer-callout');
+        const tblTitle = document.getElementById('drawer-table-title');
+        const thead = document.getElementById('drawer-thead');
+        const tbody = document.getElementById('drawer-tbody');
+
+        let annualVal = 0;
+        let badges = [];
+        let callout = '';
+        let calloutCls = 'audit-callout';
+        let rowsHtml = '';
+        let headHtml = '<tr><th>Component</th><th class="num">Annual</th><th class="num">Monthly</th></tr>';
+
+        const incStream = state.income.find(d => d.key === key);
+        const expStream = state.expenses.find(d => d.key === key);
+
+        if (key === 'tax_fed_ca') {
+          titleEl.textContent = 'Federal & California State Income Taxes';
+          annualVal = m.fedAndCaTax;
+          badges = ['2027 IRS/CA Tax Engine', 'MFJ • California'];
+          calloutCls = 'audit-callout warn';
+          callout = `Federal Taxable Income: ${fmtMoney(m.fedTaxable, 'annual')} (after ${fmtMoney(m.total401k, 'annual')} 401k + ${fmtMoney(state.taxSettings.fedDeduction, 'annual')} ded). CA Taxable Income: ${fmtMoney(m.caTaxable, 'annual')}. Includes 1% CA Mental Health Tax above $1M (${fmtMoney(m.caMentalHealth, 'annual')}).`;
+          tblTitle.textContent = '2027 Federal & CA Bracket Breakdown';
+          headHtml = '<tr><th>Bracket / Component</th><th class="num">Taxable Slice</th><th class="num">Tax</th></tr>';
+          rowsHtml = [
+            `<tr style="background:var(--bg-subtle);"><td colspan="2"><strong>Federal Income Tax (Rev. Proc. 2026-35)</strong></td><td class="num tabular-nums"><strong>${fmtMoney(m.fedTax, 'annual')}</strong></td></tr>`,
+            ...m.fedBreakdown.map(b => `<tr><td>${b.label}</td><td class="num tabular-nums">${fmtMoney(b.taxableSlice, 'annual')}</td><td class="num tabular-nums">${fmtMoney(b.tax, 'annual')}</td></tr>`),
+            `<tr style="background:var(--bg-subtle);"><td colspan="2"><strong>California State Tax + 1% MHS</strong></td><td class="num tabular-nums"><strong>${fmtMoney(m.caTax, 'annual')}</strong></td></tr>`,
+            ...m.caBreakdown.map(b => `<tr><td>CA ${b.label}</td><td class="num tabular-nums">${fmtMoney(b.taxableSlice, 'annual')}</td><td class="num tabular-nums">${fmtMoney(b.tax, 'annual')}</td></tr>`),
+            `<tr><td>CA Mental Health Tax (1% > $1M)</td><td class="num tabular-nums">${fmtMoney(Math.max(0, m.caTaxable - 1000000), 'annual')}</td><td class="num tabular-nums">${fmtMoney(m.caMentalHealth, 'annual')}</td></tr>`
+          ].join('');
+        } else if (key === 'tax_payroll') {
+          titleEl.textContent = 'FICA & California SDI Payroll Taxes';
+          annualVal = m.payrollTax;
+          badges = ['2027 IRS/CA Tax Engine', 'Per-Person SS Cap ($192.3K)'];
+          callout = 'Social Security is 6.2% capped at $192,300 per person. Medicare is 1.45% on all wages + 0.9% Additional Medicare above $250,000 combined. CA SDI is 1.4% uncapped.';
+          tblTitle.textContent = 'Payroll Tax Components';
+          rowsHtml = [
+            ['Partner 1 Social Security (6.2% cap $192.3K)', m.ssAbhi],
+            ['Partner 2 Social Security (6.2% cap $192.3K)', m.ssRachana],
+            ['Base Medicare (1.45% all wages)', m.medBase],
+            ['Additional Medicare (0.9% > $250K)', m.medAddl],
+            ['California SDI (1.4% uncapped)', m.caSdi]
+          ].map(([l, v]) => `<tr><td>${l}</td><td class="num tabular-nums"><strong>${fmtMoney(v, 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(v, 'monthly')}</td></tr>`).join('');
+        } else if (key === 'savings_401k') {
+          titleEl.textContent = 'Pre-Tax 401(k) Retirement Savings';
+          annualVal = m.total401k;
+          badges = ['2027 IRS Limit ($25,500/person)', 'Tax-Deferred Wealth'];
+          calloutCls = 'audit-callout verified';
+          callout = `Maxing both 401(k)s shields ${fmtMoney(m.total401k, 'annual')} from your top 37% Federal + 11.3%/12.3% CA marginal brackets (~${fmtMoney(m.total401k * 0.483, 'annual')} in immediate tax savings).`;
+          tblTitle.textContent = '401(k) Contributions';
+          rowsHtml = [
+            ['Partner 1 Pre-Tax 401(k)', m.abhi401k],
+            ['Partner 2 Pre-Tax 401(k)', m.rachana401k]
+          ].map(([l, v]) => `<tr><td>${l}</td><td class="num tabular-nums"><strong>${fmtMoney(v, 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(v, 'monthly')}</td></tr>`).join('');
+        } else if (incStream) {
+          const d = m.streamDetails[incStream.key];
+          titleEl.textContent = incStream.label;
+          annualVal = d.gross;
+          badges = [incStream.source, incStream.person === 'abhi' ? 'Partner 1' : 'Partner 2'];
+          callout = `Entered Gross: ${fmtMoney(d.gross, 'annual')}. Estimated proportional tax drag is ${fmtMoney(d.tax, 'annual')} (${d.gross > 0 ? ((d.tax/d.gross)*100).toFixed(1) : 0}%), plus ${fmtMoney(d.k401, 'annual')} 401(k) share → Net Take-Home of ${fmtMoney(d.net, 'annual')}.`;
+          tblTitle.textContent = 'Gross-to-Net Stream Breakdown';
+          rowsHtml = [
+            ['Entered Gross Amount', d.gross],
+            ['Estimated Tax Drag (Fed + CA + FICA + SDI)', -d.tax],
+            ['Proportional Pre-Tax 401(k) Share', -d.k401],
+            ['Auto-Calculated Net Take-Home', d.net]
+          ].map(([l, v]) => `<tr><td>${l}</td><td class="num tabular-nums"><strong>${fmtMoney(v, 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(v, 'monthly')}</td></tr>`).join('');
+        } else if (expStream) {
+          titleEl.textContent = expStream.label;
+          annualVal = expStream.amount;
+          badges = [expStream.source, expStream.custom ? 'Custom Category' : '2027 Budget'];
+          const srImpact = m.netTakeHome > 0 ? (expStream.amount / m.netTakeHome) * 100 : 0;
+          callout = `This category uses ${srImpact.toFixed(1)}% of your Net Take-Home Cash (reducing Net Savings Rate by ${srImpact.toFixed(1)} percentage points). 2026 Actual: ${fmtMoney(expStream.val2026 || 0, 'annual')}.`;
+          tblTitle.textContent = '2026 vs. 2027 Comparison';
+          rowsHtml = [
+            ['2026 actual (planner est.)', expStream.val2026 || 0],
+            ['2027 budgeted', expStream.amount],
+            ['YoY change', expStream.amount - (expStream.val2026 || 0)]
+          ].map(([l, v]) => `<tr><td>${l}</td><td class="num tabular-nums"><strong>${fmtMoney(v, 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(v, 'monthly')}</td></tr>`).join('');
+
+          // Append the REAL Finance Guardian actuals breakdown (if loaded & mapped).
+          const fg = window.__FG_ACTUALS, fgMap = window.__FG_MAP && window.__FG_MAP[key];
+          if (fg && fgMap !== undefined) {
+            const fgMode = fgMap === 'CARD' ? 'card' : 'leaf';
+            let pairs = fgMap === 'CARD' ? Object.entries(fg.cardLeaf)
+              : (Array.isArray(fgMap) ? fgMap.map(c => [c, fg.leaf[c] || 0]) : []);
+            pairs = pairs.filter(p => p[1] > 0).sort((a, b) => b[1] - a[1]);
+            const fgTotal = pairs.reduce((s, p) => s + p[1], 0);
+            const srcLabel = fgMap === 'CARD' ? 'Actuals on cards · 2026' : 'Actuals · 2026';
+            tblTitle.textContent = 'Plan vs. Finance Guardian actuals';
+            rowsHtml += `<tr style="background:var(--bg-subtle);"><td colspan="2"><strong>${srcLabel}</strong></td><td class="num tabular-nums"><strong>${fmtMoney(fgTotal, 'annual')}</strong></td></tr>`;
+            rowsHtml += pairs.length
+              ? pairs.map(p => `<tr class="fg-row" data-fgcat="${encodeURIComponent(p[0])}" data-fgmode="${fgMode}" title="Click to see the transactions"><td><span class="fg-caret">▸</span> ${p[0]}</td><td class="num tabular-nums">${fmtMoney(p[1], 'annual')}</td><td class="num tabular-nums">${fmtMoney(p[1], 'monthly')}</td></tr>`).join('')
+              : `<tr><td colspan="3" style="color:var(--text-muted);font-size:11px;">Not tracked in Finance Guardian yet — set the amount manually.</td></tr>`;
+          }
+        } else {
+          // Hubs or Surplus
+          titleEl.textContent = key === 'investable_surplus' ? 'Investable Surplus' : key === 'gross_hub' ? 'Total Gross Income' : 'Net Take-Home Cash';
+          annualVal = key === 'investable_surplus' ? m.surplus : key === 'gross_hub' ? m.totalGross : m.netTakeHome;
+          badges = ['2027 Tax & Cash Flow Engine'];
+          calloutCls = 'audit-callout verified';
+          callout = `Total Wealth Saved (Investable Surplus + 401k): ${fmtMoney(m.totalWealthSaved, 'annual')}/yr. Net Savings Rate: ${m.netSavingsRate.toFixed(1)}%.`;
+          tblTitle.textContent = 'Household Cash Flow Summary';
+          rowsHtml = [
+            ['Total Gross Income', m.totalGross],
+            ['Total Taxes (Fed + CA + FICA + SDI)', -m.totalTaxes],
+            ['Pre-Tax 401(k) Savings', -m.total401k],
+            ['Net Take-Home Cash', m.netTakeHome],
+            ['Total Outflows', -m.totalOutflows],
+            ['Investable Surplus', m.surplus]
+          ].map(([l, v]) => `<tr><td>${l}</td><td class="num tabular-nums"><strong>${fmtMoney(v, 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(v, 'monthly')}</td></tr>`).join('');
+        }
+
+        badgesEl.innerHTML = badges.map(b => `<span class="badge badge-blue">${b}</span>`).join('');
+        annEl.textContent = fmtMoney(annualVal, 'annual');
+        moEl.textContent = fmtMoney(annualVal, 'monthly');
+        pctGEl.textContent = `${m.totalGross > 0 ? ((annualVal / m.totalGross) * 100).toFixed(1) : 0}% of Gross`;
+        pctNEl.textContent = `${m.netTakeHome > 0 ? ((annualVal / m.netTakeHome) * 100).toFixed(1) : 0}% of Net`;
+        calloutEl.className = calloutCls;
+        calloutEl.textContent = callout;
+        thead.innerHTML = headHtml;
+        tbody.innerHTML = rowsHtml;
+
+        document.getElementById('drawer-backdrop').classList.add('open');
+        document.getElementById('inspector-drawer').classList.add('open');
+      }
+
+      function closeInspector() {
+        state.selectedKey = null;
+        document.getElementById('drawer-backdrop').classList.remove('open');
+        document.getElementById('inspector-drawer').classList.remove('open');
+        if (state.view !== 'diff') renderSankey(computeTaxModel());
+      }
+
+      // =========================================================================
+      // 10. TOOLTIP
+      // =========================================================================
+      const tooltipEl = document.getElementById('tooltip');
+      function showTooltip(e, title, annualVal, denom, pctLabel) {
+        document.getElementById('tt-title').textContent = title;
+        document.getElementById('tt-annual').textContent = `${fmtMoney(annualVal, 'annual')}/yr`;
+        document.getElementById('tt-monthly').textContent = `${fmtMoney(annualVal, 'monthly')}/mo`;
+        document.getElementById('tt-pct-label').textContent = pctLabel;
+        document.getElementById('tt-pct').textContent = `${denom > 0 ? ((annualVal / denom) * 100).toFixed(1) : 0}%`;
+        tooltipEl.classList.add('show');
+        positionTooltip(e);
+      }
+      function positionTooltip(e) {
+        const pad = 14;
+        const r = tooltipEl.getBoundingClientRect();
+        let left = e.clientX + pad;
+        let top = e.clientY - r.height / 2;
+        if (left + r.width > window.innerWidth - 10) left = e.clientX - r.width - pad;
+        if (top < 10) top = 10;
+        if (top + r.height > window.innerHeight - 10) top = window.innerHeight - r.height - 10;
+        tooltipEl.style.left = `${left}px`;
+        tooltipEl.style.top = `${top}px`;
+      }
+      function hideTooltip() { tooltipEl.classList.remove('show'); }
+
+      // =========================================================================
+      // 11. MASTER UPDATE & EVENT WIRING
+      // =========================================================================
+      function updateAll() {
+        const m = computeTaxModel();
+        updateKPIs(m);
+
+        const sankeyView = document.getElementById('sankey-view');
+        const diffView = document.getElementById('diff-view');
+        if (state.view === 'diff') {
+          sankeyView.classList.add('hidden');
+          diffView.classList.remove('hidden');
+          renderDiffView(m);
+        } else {
+          diffView.classList.add('hidden');
+          sankeyView.classList.remove('hidden');
+          renderSankey(m);
+        }
+      }
+
+      // Sync tax settings inputs
+      function syncTaxInputs() {
+        document.getElementById('inp-abhi-401k').value = state.taxSettings.abhi401k;
+        document.getElementById('inp-rachana-401k').value = state.taxSettings.rachana401k;
+        document.getElementById('inp-fed-ded').value = state.taxSettings.fedDeduction;
+        document.getElementById('inp-ca-ded').value = state.taxSettings.caDeduction;
+      }
+
+      ['inp-abhi-401k', 'inp-rachana-401k', 'inp-fed-ded', 'inp-ca-ded'].forEach((id, idx) => {
+        const fields = ['abhi401k', 'rachana401k', 'fedDeduction', 'caDeduction'];
+        document.getElementById(id).addEventListener('change', (e) => {
+          const v = Math.max(0, Number(e.target.value) || 0);
+          state.taxSettings[fields[idx]] = v;
+          saveState();
+          updateAll();
+        });
+      });
+
+      document.getElementById('tax-settings-toggle').addEventListener('click', () => {
+        const body = document.getElementById('tax-settings-body');
+        const chev = document.getElementById('tax-settings-chevron');
+        const isHidden = body.classList.toggle('hidden');
+        chev.textContent = isHidden ? '▾' : '▴';
+      });
+
+      // Custom Expense Swatches & Form
+      const swatchContainer = document.getElementById('custom-swatches');
+      CUSTOM_COLORS.forEach(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch-btn' + (c === state.selectedSwatch ? ' selected' : '');
+        b.style.background = c;
+        b.addEventListener('click', () => {
+          state.selectedSwatch = c;
+          swatchContainer.querySelectorAll('.swatch-btn').forEach(x => x.classList.toggle('selected', x === b));
+        });
+        swatchContainer.appendChild(b);
+      });
+
+      document.getElementById('btn-add-custom').addEventListener('click', () => {
+        const nameEl = document.getElementById('custom-name');
+        const amtEl = document.getElementById('custom-amt');
+        addCustomExpense(nameEl.value, amtEl.value, state.selectedSwatch);
+        nameEl.value = '';
+        amtEl.value = '';
+      });
+
+      document.querySelectorAll('.quick-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          addCustomExpense(btn.dataset.qname, btn.dataset.qamt, btn.dataset.qcolor);
+        });
+      });
+
+      // View, Period, Flow Mode toggles
+      document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.view = btn.dataset.view;
+          document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b === btn));
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('[data-period]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.period = btn.dataset.period;
+          document.querySelectorAll('[data-period]').forEach(b => b.classList.toggle('active', b === btn));
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('[data-flow]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.flowMode = btn.dataset.flow;
+          document.querySelectorAll('[data-flow]').forEach(b => b.classList.toggle('active', b === btn));
+          updateAll();
+        });
+      });
+
+      // Scenario Presets
+      function resetToDefaults() {
+        state.income = JSON.parse(JSON.stringify(DEFAULT_INCOME));
+        state.taxSettings = { ...DEFAULT_TAX_SETTINGS };
+        state.expenses = JSON.parse(JSON.stringify(DEFAULT_EXPENSES));
+        saveState();
+        syncTaxInputs();
+        buildIncomeSliders();
+        buildExpenseSliders();
+        updateAll();
+      }
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        resetToDefaults();
+        showToast('Reset to Baseline 2027 defaults');
+      });
+
+      document.querySelectorAll('[data-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = btn.dataset.preset;
+          state.income = JSON.parse(JSON.stringify(DEFAULT_INCOME));
+          state.expenses = state.expenses.map(e => {
+            const def = DEFAULT_EXPENSES.find(d => d.key === e.key);
+            return def ? { ...e, amount: def.amount } : e;
+          });
+          if (p === 'checking_only') {
+            state.income.find(d => d.key === 'abhi_rsu').gross = 0;
+            state.income.find(d => d.key === 'rachana_rsu').gross = 0;
+            showToast('Applied: Checking-Only (RSUs excluded)');
+          } else if (p === 'alt_signon') {
+            state.income.find(d => d.key === 'rachana_bonus').gross = 150000;
+            showToast('Applied: Alt Sign-On Scenario');
+          } else if (p === 'zero_projects') {
+            state.expenses.find(d => d.key === 'capital_projects').amount = 0;
+            showToast('Applied: Zero Home Capital Projects');
+          } else {
+            showToast('Applied: Baseline 2027');
+          }
+          saveState();
+          buildIncomeSliders();
+          buildExpenseSliders();
+          updateAll();
+        });
+      });
+
+      // Dark Mode
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        const html = document.documentElement;
+        const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        html.setAttribute('data-theme', next);
+        document.getElementById('theme-icon').textContent = next === 'dark' ? '☀' : '☾';
+        document.getElementById('theme-label').textContent = next === 'dark' ? 'Light' : 'Dark';
+        updateAll();
+      });
+
+      // Resize Controls & Grip
+      const resizable = document.getElementById('sankey-resizable');
+      document.querySelectorAll('[data-height]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          resizable.style.height = `${btn.dataset.height}px`;
+          resizable.style.width = '100%';
+          document.querySelectorAll('[data-height]').forEach(b => b.classList.toggle('active', b === btn));
+          updateAll();
+        });
+      });
+
+      document.getElementById('btn-fullwidth').addEventListener('click', function () {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        document.getElementById('controls-sidebar').classList.toggle('collapsed', state.sidebarCollapsed);
+        this.classList.toggle('active', state.sidebarCollapsed);
+        this.textContent = state.sidebarCollapsed ? 'Show Controls' : 'Full Width';
+        resizable.style.width = '100%';
+        requestAnimationFrame(() => updateAll());
+      });
+
+      const grip = document.getElementById('resize-grip');
+      let dragging = false, sx = 0, sy = 0, sw = 0, sh = 0;
+      grip.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        sx = e.clientX; sy = e.clientY;
+        sw = resizable.offsetWidth; sh = resizable.offsetHeight;
+        grip.setPointerCapture(e.pointerId);
+      });
+      grip.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const maxW = resizable.parentElement.clientWidth - 28;
+        resizable.style.width = `${Math.min(maxW, Math.max(340, sw + (e.clientX - sx)))}px`;
+        resizable.style.height = `${Math.min(1100, Math.max(400, sh + (e.clientY - sy)))}px`;
+      });
+      grip.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        grip.releasePointerCapture(e.pointerId);
+      });
+      new ResizeObserver(() => requestAnimationFrame(() => renderSankey(computeTaxModel()))).observe(resizable);
+
+      // Drawer close
+      document.getElementById('btn-close-drawer').addEventListener('click', closeInspector);
+      document.getElementById('drawer-backdrop').addEventListener('click', closeInspector);
+      window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInspector(); });
+
+      // Expand a Finance Guardian actuals category row to its real transactions.
+      document.getElementById('drawer-tbody').addEventListener('click', (e) => {
+        const row = e.target.closest('tr.fg-row');
+        if (!row) return;
+        const next = row.nextElementSibling;
+        if (next && next.classList.contains('fg-detail')) { next.remove(); row.classList.remove('open'); return; }
+        const fg = window.__FG_ACTUALS; if (!fg) return;
+        const cat = decodeURIComponent(row.dataset.fgcat);
+        const list = ((row.dataset.fgmode === 'card' ? fg.cardLeafTxns : fg.leafTxns) || {})[cat] || [];
+        const sorted = list.slice().sort((a, b) => b.amount - a.amount);
+        const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const fmtDate = (d) => { const p = String(d).slice(0, 10).split('-'); return p.length === 3 ? `${MON[+p[1] - 1]} ${+p[2]}` : String(d); };
+        const body = sorted.length
+          ? sorted.map(t => `<div class="fg-txn"><span>${t.merchant}</span><span class="meta">${fmtDate(t.date)} · <strong style="color:var(--text-primary)">${fmtMoney(t.amount, 'annual')}</strong></span></div>`).join('')
+          : `<div class="fg-txn meta">No transactions on record.</div>`;
+        const det = document.createElement('tr');
+        det.className = 'fg-detail';
+        det.innerHTML = `<td colspan="3"><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 0 4px;">${sorted.length} transaction${sorted.length === 1 ? '' : 's'} · ${cat}</div>${body}</td>`;
+        row.after(det);
+        row.classList.add('open');
+      });
+
+      // CSV / JSON Import
+      const fileInput = document.getElementById('file-input');
+      document.getElementById('btn-import-file').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            let totals = {};
+            if (file.name.toLowerCase().endsWith('.json')) {
+              const j = JSON.parse(reader.result);
+              totals = j.categoryTotals || j.categories || j.expenses2026 || j;
+            } else {
+              const lines = reader.result.split(/\r?\n/).filter(l => l.trim());
+              const hdr = lines[0].split(',').map(h => h.replace(/^"|"$/g, '').trim().toLowerCase());
+              const ci = hdr.findIndex(h => h.includes('category'));
+              const ai = hdr.findIndex(h => h.includes('amount'));
+              for (let i = 1; i < lines.length; i++) {
+                const cols = lines[i].split(',');
+                const cat = (cols[ci] || 'Other').replace(/^"|"$/g, '').trim();
+                const amt = parseFloat((cols[ai] || '0').replace(/[^0-9.-]/g, ''));
+                if (!Number.isNaN(amt) && amt < 0) totals[cat] = (totals[cat] || 0) + Math.abs(amt);
+              }
+            }
+            let sum = Object.values(totals).reduce((a, b) => a + (Number(b) || 0), 0);
+            if (sum > 0) {
+              showToast(`Imported ${Object.keys(totals).length} categories (${fmtMoney(sum, 'annual')} total)`);
+              document.getElementById('status-pill').textContent = 'CSV / JSON Imported';
+            } else {
+              showToast('No expense rows found in file.');
+            }
+          } catch (err) {
+            showToast('Could not parse file. Please upload a valid CSV or JSON.');
+          }
+        };
+        reader.readAsText(file);
+        fileInput.value = '';
+      });
+
+      // Export SVG
+      document.getElementById('btn-export-svg').addEventListener('click', () => {
+        if (state.view === 'diff') { showToast('Switch to a Sankey view to export SVG.'); return; }
+        const svg = document.getElementById('sankey-svg');
+        const clone = svg.cloneNode(true);
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        clone.style.background = document.documentElement.getAttribute('data-theme') === 'dark' ? '#111827' : '#ffffff';
+        const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `cashflow-gross-to-net-${state.view}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Sankey SVG downloaded');
+      });
+
+      // =========================================================================
+      //  REAL FINANCE GUARDIAN ACTUALS (same-origin) — enriches the inspector
+      //  drawer with your true 2026 spend, mapped from FG's transactions.
+      //  Gracefully no-ops when opened standalone (fetch fails → baked estimates).
+      // =========================================================================
+      // Maps each planner outflow bucket to the FG leaf categories behind it.
+      // 'CARD' = use everything actually charged to credit-card accounts.
+      window.__FG_MAP = {
+        mortgage: ['Housing'],
+        property_tax: [],
+        utilities: ['Utilities', 'Phone & Internet'],
+        living_dining: 'CARD',
+        sasha_tuition: ['School: Tuition'],
+        nanny: ['Childcare', 'Kids activities'],
+        capital_projects: [],
+        debt_payoffs: ['Credit card payments', 'Cost of debt', 'Loan: auto', 'Loan payment'],
+        holidays_travel: ['Travel']
+      };
+      async function hydrateFGActuals() {
+        try {
+          const res = await fetch('./api/state', { credentials: 'same-origin' });
+          if (!res.ok) return;
+          const st = await res.json();
+          const tx = st.transactions || [];
+          const accById = {};
+          (st.accounts || []).forEach(a => { accById[a.id] = a; });
+          const NONSPEND = new Set(['Income', 'Transfer']);
+          const leaf = {}, cardLeaf = {}, leafTxns = {}, cardLeafTxns = {};
+          for (const t of tx) {
+            if (!String(t.date).startsWith('2026')) continue;
+            if (!(t.amount < 0 && !NONSPEND.has(t.category))) continue;
+            const c = t.category || 'Other';
+            const row = { merchant: t.merchant || t.name || c, date: t.date, amount: Math.abs(t.amount) };
+            leaf[c] = (leaf[c] || 0) + row.amount;
+            (leafTxns[c] = leafTxns[c] || []).push(row);
+            if ((accById[t.account] || {}).type === 'credit') {
+              cardLeaf[c] = (cardLeaf[c] || 0) + row.amount;
+              (cardLeafTxns[c] = cardLeafTxns[c] || []).push(row);
+            }
+          }
+          window.__FG_ACTUALS = { leaf, cardLeaf, leafTxns, cardLeafTxns };
+          if (state.selectedKey) openInspector(state.selectedKey, computeTaxModel()); // refresh an open drawer
+        } catch (e) { /* standalone / offline — keep the baked estimates */ }
+      }
+
+      // Boot
+      syncTaxInputs();
+      buildIncomeSliders();
+      buildExpenseSliders();
+      updateAll();
+      hydrateFGActuals();
+    })();
+  </script>
+</body>
+</html>

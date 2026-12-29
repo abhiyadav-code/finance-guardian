@@ -504,6 +504,177 @@ export function matchStreamTransactions(name: string, transactions: Transaction[
     .sort((a, b) => +new Date(b.date) - +new Date(a.date));
 }
 
+// ----- Annual / monthly cash-flow bridge (Sankey): 2026 actual vs 2027 plan -----
+
+export type AnnualStream = { id: string; label: string; amount: number };
+export type AnnualGroup = { group: string; amount: number; items: { label: string; amount: number }[] };
+export type AnnualMonthCell = {
+  key: string; label: string; income: number; expense: number; net: number;
+  actual: boolean; included: boolean;
+};
+export type AnnualBridge = {
+  year: number;
+  monthKey: string | null;      // null = full year
+  scopeLabel: string;           // "2026" | "Jul 2027"
+  actual: boolean;              // true if the whole scope is actuals-based
+  mixed: boolean;               // scope blends actual + projected months
+  months: AnnualMonthCell[];    // all 12 of the year (for the strip + picker)
+  income: AnnualStream[];
+  spend: AnnualGroup[];
+  totalIn: number; totalOut: number; saved: number; savingsRate: number;
+  monthsCovered: number;        // # included months in scope
+  highThreshold: number;        // expense level above which a month is "high"
+};
+
+// Income = any positive, non-transfer inflow (keeps the "Income" category).
+const isIncomeTx = (t: Transaction) => t.amount > 0 && t.category !== "Transfer";
+const ymLabel = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+const leafGroup = (leaf: string | undefined | null, catParents: Record<string, string | null>) =>
+  (leaf && catParents[leaf]) || "Ungrouped";
+
+/**
+ * Where a year's money comes from and goes to, as a Sankey-ready graph.
+ * Past months with real transactions are actuals; future months are projected
+ * from income streams + bills + budget ceilings + planned items — the same
+ * decomposition the Forecast tab uses, so the numbers reconcile. `monthKey`
+ * narrows the scope to a single month (for spotting spikes like a vacation).
+ */
+export function deriveAnnualBridge(
+  year: number,
+  monthKey: string | null,
+  transactions: Transaction[],
+  income: IncomeStream[],
+  outflows: OutflowStream[],
+  budgets: Record<string, number>,
+  plannedItems: PlannedItem[],
+  catParents: Record<string, string | null>,
+  now = new Date()
+): AnnualBridge {
+  const curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const allKeys = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+
+  const txByMonth = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    const k = t.date.slice(0, 7);
+    if (!txByMonth.has(k)) txByMonth.set(k, []);
+    txByMonth.get(k)!.push(t);
+  }
+  const isActualMonth = (k: string) => (txByMonth.get(k)?.length ?? 0) > 0 && k <= curKey;
+  // Projected months are future months only — never fabricate a past empty month.
+  const isProjectedMonth = (k: string) => !isActualMonth(k) && k > curKey;
+
+  const activeStreams = income.filter((s) => s.active);
+  const plannedIn = (k: string) => plannedItems.filter((p) => p.kind === "income" && k >= p.startMonth && k <= p.endMonth);
+  const plannedOut = (k: string) => plannedItems.filter((p) => p.kind === "expense" && k >= p.startMonth && k <= p.endMonth);
+
+  const projIncomeFor = (k: string) =>
+    activeStreams.reduce((s, i) => s + monthlyEquivalent(i.amount, i.cadence), 0) +
+    plannedIn(k).reduce((s, p) => s + p.amount, 0);
+  const projExpenseFor = (k: string) =>
+    outflows.reduce((s, o) => s + monthlyEquivalent(o.amount, o.cadence), 0) +
+    Object.values(budgets).reduce((s, n) => s + n, 0) +
+    plannedOut(k).reduce((s, p) => s + p.amount, 0);
+
+  // Per-month cells for the whole year (strip + picker).
+  const months: AnnualMonthCell[] = allKeys.map((k) => {
+    const label = new Date(year, Number(k.slice(5)) - 1, 1).toLocaleDateString("en-US", { month: "short" });
+    if (isActualMonth(k)) {
+      const txs = txByMonth.get(k)!;
+      const inc = txs.filter(isIncomeTx).reduce((s, t) => s + t.amount, 0);
+      const exp = txs.filter(isSpend).reduce((s, t) => s + Math.abs(t.amount), 0);
+      return { key: k, label, income: Math.round(inc), expense: Math.round(exp), net: Math.round(inc - exp), actual: true, included: true };
+    }
+    if (isProjectedMonth(k)) {
+      const inc = projIncomeFor(k), exp = projExpenseFor(k);
+      return { key: k, label, income: Math.round(inc), expense: Math.round(exp), net: Math.round(inc - exp), actual: false, included: true };
+    }
+    return { key: k, label, income: 0, expense: 0, net: 0, actual: false, included: false };
+  });
+
+  // Scope = one month, or every included month of the year.
+  const scopeKeys = monthKey ? [monthKey] : months.filter((m) => m.included).map((m) => m.key);
+  const scopeCells = scopeKeys.map((k) => months.find((m) => m.key === k)!).filter(Boolean);
+  const actualCount = scopeCells.filter((m) => m.actual).length;
+  const projCount = scopeCells.filter((m) => m.included && !m.actual).length;
+
+  // Income side.
+  const incMap = new Map<string, number>();
+  const bump = (m: Map<string, number>, key: string, v: number) => m.set(key, (m.get(key) ?? 0) + v);
+  const streamKeys = activeStreams.map((s) => ({ s, tok: sigTokens(s.source)[0] }));
+  for (const k of scopeKeys) {
+    const cell = scopeCells.find((m) => m.key === k)!;
+    if (cell.actual) {
+      for (const t of (txByMonth.get(k) ?? [])) {
+        if (!isIncomeTx(t)) continue;
+        const tt = sigTokens(t.merchant);
+        const hit = streamKeys.find(({ tok }) => tok && (tt[0] === tok || tt.includes(tok)));
+        bump(incMap, hit ? hit.s.source : "Other income", t.amount);
+      }
+    } else if (cell.included) {
+      for (const s of activeStreams) bump(incMap, s.source, monthlyEquivalent(s.amount, s.cadence));
+      for (const p of plannedIn(k)) bump(incMap, `Planned: ${p.name}`, p.amount);
+    }
+  }
+
+  // Spend side, grouped by category group → leaf.
+  const spendG = new Map<string, Map<string, number>>();
+  const bumpG = (group: string, leaf: string, v: number) => {
+    if (!spendG.has(group)) spendG.set(group, new Map());
+    const g = spendG.get(group)!;
+    g.set(leaf, (g.get(leaf) ?? 0) + v);
+  };
+  for (const k of scopeKeys) {
+    const cell = scopeCells.find((m) => m.key === k)!;
+    if (cell.actual) {
+      for (const t of (txByMonth.get(k) ?? [])) {
+        if (!isSpend(t)) continue;
+        const leaf = t.category || "Other";
+        bumpG(leafGroup(leaf, catParents), leaf, Math.abs(t.amount));
+      }
+    } else if (cell.included) {
+      for (const o of outflows) bumpG(leafGroup(o.category, catParents), o.category || "Bills", monthlyEquivalent(o.amount, o.cadence));
+      for (const [leaf, amt] of Object.entries(budgets)) if (amt > 0) bumpG(leafGroup(leaf, catParents), leaf, amt);
+      for (const p of plannedOut(k)) bumpG(leafGroup(p.category, catParents), p.category || "Planned", p.amount);
+    }
+  }
+
+  const incomeArr: AnnualStream[] = [...incMap.entries()]
+    .map(([label, amount]) => ({ id: label, label, amount: Math.round(amount) }))
+    .filter((r) => r.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  const spendArr: AnnualGroup[] = [...spendG.entries()]
+    .map(([group, leaves]) => ({
+      group,
+      amount: Math.round([...leaves.values()].reduce((s, n) => s + n, 0)),
+      items: [...leaves.entries()].map(([label, amount]) => ({ label, amount: Math.round(amount) })).sort((a, b) => b.amount - a.amount),
+    }))
+    .filter((g) => g.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  const totalIn = incomeArr.reduce((s, r) => s + r.amount, 0);
+  const totalOut = spendArr.reduce((s, g) => s + g.amount, 0);
+  const saved = totalIn - totalOut;
+  const includedExpenses = months.filter((m) => m.included).map((m) => m.expense).sort((a, b) => a - b);
+  const median = includedExpenses.length ? includedExpenses[Math.floor(includedExpenses.length / 2)] : 0;
+
+  return {
+    year, monthKey,
+    scopeLabel: monthKey ? ymLabel(monthKey) : String(year),
+    actual: projCount === 0 && actualCount > 0,
+    mixed: actualCount > 0 && projCount > 0,
+    months,
+    income: incomeArr,
+    spend: spendArr,
+    totalIn, totalOut, saved,
+    savingsRate: totalIn > 0 ? Math.round((saved / totalIn) * 100) : 0,
+    monthsCovered: scopeCells.filter((m) => m.included).length,
+    highThreshold: Math.round(median * 1.25),
+  };
+}
+
 // ----- Bill due dates: what's overdue / due soon (priority pager) -----
 
 const DAY_MS = 86_400_000;

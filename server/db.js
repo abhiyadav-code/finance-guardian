@@ -149,6 +149,36 @@ addColumnIfMissing("outflow_streams", "dismissed", "dismissed INTEGER NOT NULL D
 // "Sasha", "Rent/mortgage" → "Home"). NULL parent = an ungrouped leaf.
 addColumnIfMissing("categories", "parent", "parent TEXT");
 
+// Richer liability metadata (manual facts Plaid can't supply). These are never
+// written by a Plaid sync, so they survive syncs and Monarch re-imports.
+addColumnIfMissing("accounts", "current_apr", "current_apr REAL");            // effective APR now (0 during a promo)
+addColumnIfMissing("accounts", "post_promo_apr", "post_promo_apr REAL");      // go-to rate when a 0% promo ends
+addColumnIfMissing("accounts", "planned_payment", "planned_payment REAL");    // what you intend to pay monthly
+addColumnIfMissing("accounts", "avg_monthly_spend", "avg_monthly_spend REAL"); // typical new spend you put on the card
+// Reconciliation / import freshness
+addColumnIfMissing("accounts", "balance_source", "balance_source TEXT");          // 'plaid' | 'monarch_csv' | 'manual'
+addColumnIfMissing("accounts", "balance_updated_at", "balance_updated_at TEXT");  // ISO when the balance last changed
+addColumnIfMissing("accounts", "last_monarch_import_at", "last_monarch_import_at TEXT");
+// Normalize promo_kind to the current vocabulary (balance_tx_only | purchase_only | both).
+db.prepare("UPDATE accounts SET promo_kind = 'balance_tx_only' WHERE promo_kind = 'balance_transfer'").run();
+db.prepare("UPDATE accounts SET promo_kind = 'purchase_only' WHERE promo_kind = 'purchase'").run();
+
+// (goal-field migrations live after CREATE TABLE goals, below.)
+
+// Gordon (Gemini advisor) advisory feed: the latest snapshot/models live as a
+// single JSON blob in meta; each recommendation is a row so the user's
+// accept/dismiss reaction persists across re-ingests.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS gordon_recommendations (
+    id         TEXT PRIMARY KEY,
+    rank       INTEGER,
+    status     TEXT NOT NULL DEFAULT 'pending_review',  -- pending_review | accepted | dismissed
+    payload    TEXT NOT NULL,                           -- the full recommendation JSON
+    user_note  TEXT,
+    updated_at TEXT NOT NULL
+  );
+`);
+
 // Balance history so accounts can be tracked over time; payments ledger records
 // each credit-card payment made (for the monthly progress chart).
 db.exec(`
@@ -181,7 +211,36 @@ db.exec(`
     end_month   TEXT NOT NULL,          -- YYYY-MM (== start for a one-off)
     created_at  TEXT NOT NULL
   );
+
+  -- Long-term fiduciary goals (FIRE, 529, debt cliff, runway). A single
+  -- stateful place to keep the plans designed with the user / AI tools.
+  CREATE TABLE IF NOT EXISTS goals (
+    id                   TEXT PRIMARY KEY,
+    name                 TEXT NOT NULL,
+    category             TEXT,          -- 'FIRE' | 'college_529' | 'debt_cliff' | 'runway'
+    target_amount        REAL,
+    target_date          TEXT,          -- YYYY-MM-DD
+    linked_account_ids   TEXT,          -- JSON array of account ids
+    annual_contribution  REAL,
+    conservative_cagr    REAL,          -- e.g. 0.05
+    inflation_rate       REAL,          -- e.g. 0.03
+    safe_withdrawal_rate REAL,          -- e.g. 0.04
+    notes                TEXT,
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+  );
 `);
+
+// Richer goal fields (Gordon-proposed goals: current/target progress, monthly
+// allocation, milestone checklists, linked account masks, lifecycle status).
+// Must run AFTER the goals table exists (above).
+addColumnIfMissing("goals", "current_amount", "current_amount REAL");
+addColumnIfMissing("goals", "monthly_allocation", "monthly_allocation REAL");
+addColumnIfMissing("goals", "status", "status TEXT NOT NULL DEFAULT 'active'");  // active | archived
+addColumnIfMissing("goals", "source", "source TEXT");                            // 'gordon' | 'manual'
+addColumnIfMissing("goals", "rec_id", "rec_id TEXT");                            // originating recommendation
+addColumnIfMissing("goals", "linked_account_masks", "linked_account_masks TEXT"); // JSON array of masks/labels
+addColumnIfMissing("goals", "milestones", "milestones TEXT");                    // JSON array of {id,label,done}
 
 // ----- Seed the built-in category taxonomy (always, all instances) -----
 // Categories are app config, not sample financial data, so this runs regardless
@@ -329,6 +388,13 @@ const toAccount = (r) => ({
   promoKind: r.promo_kind ?? null,
   promoAprUntil: r.promo_apr_until ?? null,
   balanceTransferDate: r.balance_transfer_date ?? null,
+  currentApr: r.current_apr ?? null,
+  postPromoApr: r.post_promo_apr ?? null,
+  plannedPayment: r.planned_payment ?? null,
+  avgMonthlySpend: r.avg_monthly_spend ?? null,
+  balanceSource: r.balance_source ?? null,
+  balanceUpdatedAt: r.balance_updated_at ?? null,
+  lastMonarchImportAt: r.last_monarch_import_at ?? null,
 });
 const toTransaction = (r) => ({
   id: r.id, date: r.date, merchant: r.merchant, amount: r.amount, category: r.category,
@@ -369,7 +435,9 @@ export function getState() {
   const snapRow = db.prepare("SELECT value FROM meta WHERE key = 'funding_snapshot'").get();
   const fundingSnapshot = snapRow ? Number(snapRow.value) : null;
   const plannedItems = getPlannedItems();
-  return { accounts, transactions, income, outflows, budgets, categories, categoryTree, catParents, fundingSnapshot, plannedItems };
+  const goals = getGoals();
+  const gordon = getGordonState();
+  return { accounts, transactions, income, outflows, budgets, categories, categoryTree, catParents, fundingSnapshot, plannedItems, goals, gordon };
 }
 
 // ----- Planned cash-flow adjustments -----
@@ -409,6 +477,116 @@ export function updatePlannedItem(id, patch = {}) {
 export function deletePlannedItem(id) {
   return db.prepare("DELETE FROM planned_items WHERE id = ?").run(id).changes > 0;
 }
+
+// ----- Long-term goals (FIRE / 529 / debt cliff / runway) -----
+const GOAL_COLUMNS = {
+  name: "name", category: "category", targetAmount: "target_amount", targetDate: "target_date",
+  linkedAccountIds: "linked_account_ids", annualContribution: "annual_contribution",
+  conservativeCagr: "conservative_cagr", inflationRate: "inflation_rate",
+  safeWithdrawalRate: "safe_withdrawal_rate", notes: "notes",
+  currentAmount: "current_amount", monthlyAllocation: "monthly_allocation",
+  status: "status", source: "source", recId: "rec_id",
+  linkedAccountMasks: "linked_account_masks", milestones: "milestones",
+};
+// Columns stored as JSON text (arrays/objects in, parsed out).
+const GOAL_JSON_KEYS = new Set(["linkedAccountIds", "linkedAccountMasks", "milestones"]);
+const toGoal = (r) => ({
+  id: r.id, name: r.name, category: r.category ?? null,
+  targetAmount: r.target_amount ?? null, targetDate: r.target_date ?? null,
+  linkedAccountIds: r.linked_account_ids ? JSON.parse(r.linked_account_ids) : [],
+  annualContribution: r.annual_contribution ?? null, conservativeCagr: r.conservative_cagr ?? null,
+  inflationRate: r.inflation_rate ?? null, safeWithdrawalRate: r.safe_withdrawal_rate ?? null,
+  notes: r.notes ?? null,
+  currentAmount: r.current_amount ?? null, monthlyAllocation: r.monthly_allocation ?? null,
+  status: r.status ?? "active", source: r.source ?? null, recId: r.rec_id ?? null,
+  linkedAccountMasks: r.linked_account_masks ? JSON.parse(r.linked_account_masks) : [],
+  milestones: r.milestones ? JSON.parse(r.milestones) : [],
+  createdAt: r.created_at, updatedAt: r.updated_at,
+});
+const goalVal = (key, v) => (GOAL_JSON_KEYS.has(key) ? JSON.stringify(Array.isArray(v) ? v : (v ?? [])) : v);
+
+export function getGoals() {
+  return db.prepare("SELECT * FROM goals ORDER BY created_at ASC").all().map(toGoal);
+}
+export function createGoal(input = {}) {
+  // Honor an explicit id (e.g. a Gordon proposedGoal id) so accepting is idempotent.
+  const id = input.id ? String(input.id) : `goal_${randomUUID()}`;
+  const now = new Date().toISOString();
+  const cols = ["id", "created_at", "updated_at"];
+  const vals = [id, now, now];
+  for (const [key, col] of Object.entries(GOAL_COLUMNS)) {
+    if (!(key in input)) continue;
+    cols.push(col); vals.push(goalVal(key, input[key]));
+  }
+  if (!input.name) throw new Error("goal name required");
+  db.prepare(
+    `INSERT INTO goals (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
+     ON CONFLICT(id) DO UPDATE SET ${cols.filter((c) => c !== "id" && c !== "created_at").map((c) => `${c} = excluded.${c}`).join(", ")}`
+  ).run(...vals);
+  return id;
+}
+export function updateGoal(id, patch = {}) {
+  const sets = ["updated_at = ?"];
+  const vals = [new Date().toISOString()];
+  for (const [key, col] of Object.entries(GOAL_COLUMNS)) {
+    if (!(key in patch)) continue;
+    sets.push(`${col} = ?`); vals.push(goalVal(key, patch[key]));
+  }
+  vals.push(id);
+  return db.prepare(`UPDATE goals SET ${sets.join(", ")} WHERE id = ?`).run(...vals).changes > 0;
+}
+export function deleteGoal(id) {
+  return db.prepare("DELETE FROM goals WHERE id = ?").run(id).changes > 0;
+}
+
+// ----- Gordon (Gemini advisor) advisory feed -----
+const setMeta = (k, v) => db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(k, v);
+const getMeta = (k) => db.prepare("SELECT value FROM meta WHERE key = ?").get(k)?.value ?? null;
+
+// Ingest a GordonFeedPayload: store the snapshot + models as a blob, upsert each
+// recommendation as a row (preserving any reaction the user already made).
+export function ingestGordonFeed(feed = {}) {
+  const { recommendations = [], ...rest } = feed;
+  setMeta("gordon_snapshot", JSON.stringify(rest));
+  setMeta("gordon_last_ingested_at", new Date().toISOString());
+  if (feed.generatedAt) setMeta("gordon_generated_at", String(feed.generatedAt));
+  const now = new Date().toISOString();
+  const upsert = db.prepare(
+    `INSERT INTO gordon_recommendations (id, rank, status, payload, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       rank = excluded.rank, payload = excluded.payload, updated_at = excluded.updated_at`
+       // NOTE: status is intentionally NOT overwritten — the user's accept/dismiss sticks.
+  );
+  for (const rec of recommendations) {
+    if (!rec?.id) continue;
+    upsert.run(rec.id, rec.rank ?? null, rec.status ?? "pending_review", JSON.stringify(rec), now);
+  }
+  return { ingested: recommendations.length, at: now };
+}
+
+export function getGordonState() {
+  const snapRaw = getMeta("gordon_snapshot");
+  const snapshot = snapRaw ? JSON.parse(snapRaw) : null;
+  const recommendations = db.prepare("SELECT * FROM gordon_recommendations ORDER BY rank ASC, updated_at DESC").all()
+    .map((r) => ({ ...JSON.parse(r.payload), id: r.id, rank: r.rank, status: r.status, userNote: r.user_note ?? null }));
+  return snapshot || recommendations.length
+    ? { ...(snapshot || {}), recommendations, lastIngestedAt: getMeta("gordon_last_ingested_at"), generatedAt: getMeta("gordon_generated_at") }
+    : null;
+}
+
+export function getGordonRecommendation(id) {
+  const r = db.prepare("SELECT * FROM gordon_recommendations WHERE id = ?").get(id);
+  if (!r) return null;
+  return { ...JSON.parse(r.payload), id: r.id, rank: r.rank, status: r.status, userNote: r.user_note ?? null };
+}
+
+export function setRecommendationStatus(id, status, userNote = null) {
+  return db.prepare("UPDATE gordon_recommendations SET status = ?, user_note = ?, updated_at = ? WHERE id = ?")
+    .run(status, userNote, new Date().toISOString(), id).changes > 0;
+}
+
+export function gordonLastIngestedAt() { return getMeta("gordon_last_ingested_at"); }
 
 // ----- Budget savings suggestions -----
 // Trailing-90-day monthly spend per budgeted category (context for AI or heuristic).
@@ -582,6 +760,13 @@ const LIABILITY_COLUMNS = {
   promoKind: "promo_kind",
   promoAprUntil: "promo_apr_until",
   balanceTransferDate: "balance_transfer_date",
+  currentApr: "current_apr",
+  postPromoApr: "post_promo_apr",
+  plannedPayment: "planned_payment",
+  avgMonthlySpend: "avg_monthly_spend",
+  balanceSource: "balance_source",
+  balanceUpdatedAt: "balance_updated_at",
+  lastMonarchImportAt: "last_monarch_import_at",
 };
 
 // Fields Plaid can supply — once the user edits one it's "locked" so a future
@@ -786,16 +971,20 @@ export function deletePlaidItem(itemId) {
 }
 
 export function upsertAccount(a) {
+  const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO accounts (id, name, balance, type, mask, institution, item_id, subtype)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO accounts (id, name, balance, type, mask, institution, item_id, subtype, balance_source, balance_updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'plaid', ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name, balance = excluded.balance,
        -- keep the user's manual type if they reclassified this account
        type = CASE WHEN accounts.type_override = 1 THEN accounts.type ELSE excluded.type END,
        mask = excluded.mask, institution = excluded.institution, item_id = excluded.item_id,
-       subtype = excluded.subtype`
-  ).run(a.id, a.name, a.balance, a.type, a.mask ?? null, a.institution ?? null, a.itemId ?? null, a.subtype ?? null);
+       subtype = excluded.subtype,
+       -- stamp freshness only when Plaid actually moved the balance
+       balance_source = 'plaid',
+       balance_updated_at = CASE WHEN accounts.balance IS excluded.balance THEN accounts.balance_updated_at ELSE excluded.balance_updated_at END`
+  ).run(a.id, a.name, a.balance, a.type, a.mask ?? null, a.institution ?? null, a.itemId ?? null, a.subtype ?? null, now);
 }
 
 const ACCOUNT_TYPES = new Set(["checking", "savings", "investment", "credit", "loan"]);
@@ -823,9 +1012,9 @@ export function createManualAccount({ name, type, balance = 0, nickname = null }
   const id = `man_${randomUUID()}`;
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO accounts (id, name, balance, type, mask, institution, is_manual, nickname, balance_asof)
-     VALUES (?, ?, ?, ?, NULL, 'Manual', 1, ?, ?)`
-  ).run(id, String(name || "Account"), Number(balance) || 0, type, nickname ? String(nickname).trim() : null, now);
+    `INSERT INTO accounts (id, name, balance, type, mask, institution, is_manual, nickname, balance_asof, balance_source, balance_updated_at)
+     VALUES (?, ?, ?, ?, NULL, 'Manual', 1, ?, ?, 'manual', ?)`
+  ).run(id, String(name || "Account"), Number(balance) || 0, type, nickname ? String(nickname).trim() : null, now, now);
   recordBalance(id, Number(balance) || 0, now);
   return id;
 }
@@ -836,7 +1025,8 @@ export function setManualBalance(id, balance) {
   if (!row) return false;
   if (!row.is_manual) throw new Error("balance is only editable on manual accounts");
   const now = new Date().toISOString();
-  db.prepare("UPDATE accounts SET balance = ?, balance_asof = ? WHERE id = ?").run(Number(balance) || 0, now, id);
+  db.prepare("UPDATE accounts SET balance = ?, balance_asof = ?, balance_source = 'manual', balance_updated_at = ? WHERE id = ?")
+    .run(Number(balance) || 0, now, now, id);
   recordBalance(id, Number(balance) || 0, now);
   return true;
 }

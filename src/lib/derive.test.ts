@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   deriveSummary, deriveLiabilities, deriveLoans, deriveDueSchedule, deriveMonthlyForecast,
-  dedupeAccounts, owedOf, matchStreamTransactions,
+  dedupeAccounts, owedOf, matchStreamTransactions, deriveAnnualBridge,
 } from "./derive";
 import type { Account, Transaction } from "./finance-data";
 import type { IncomeStream, OutflowStream, PlannedItem } from "./cashflow-data";
@@ -143,7 +143,7 @@ describe("deriveLiabilities (revolving only)", () => {
     const future = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
     const promo = acct({
       id: "promo", type: "credit", balance: -8000, debtClass: "revolving",
-      apr: 0.2099, minDue: 125, promoKind: "balance_transfer", promoAprUntil: future,
+      apr: 0.2099, minDue: 125, promoKind: "balance_tx_only", promoAprUntil: future,
       payment: null,
     });
     const v = deriveLiabilities([promo], 20_000);
@@ -160,7 +160,7 @@ describe("deriveLiabilities (revolving only)", () => {
     const past = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     const expired = acct({
       id: "ex", type: "credit", balance: -8000, debtClass: "revolving",
-      apr: 0.2099, minDue: 125, promoKind: "balance_transfer", promoAprUntil: past, payment: 400,
+      apr: 0.2099, minDue: 125, promoKind: "balance_tx_only", promoAprUntil: past, payment: 400,
     });
     const v = deriveLiabilities([expired], 20_000);
     const row = v.groups.flatMap((g) => g.rows).find((r) => r.account.id === "ex")!;
@@ -306,5 +306,71 @@ describe("matchStreamTransactions", () => {
 
   it("returns nothing when the name is all noise", () => {
     expect(matchStreamTransactions("ACH PAYMENT ID", [mk("Netflix")])).toHaveLength(0);
+  });
+});
+
+describe("deriveAnnualBridge (annual / monthly cash-flow Sankey)", () => {
+  const catParents: Record<string, string | null> = {
+    Groceries: "Everyday", Dining: "Everyday", Housing: "Home", Travel: "Travel",
+  };
+  const txn = (date: string, amount: number, category: string, merchant = "x"): Transaction => ({
+    id: `${date}-${merchant}-${amount}`, date, merchant, amount, category: category as any,
+    account: "chk", confidence: 1, essential: false,
+  });
+  // 2026 actuals: two months of real transactions.
+  const tx2026 = [
+    txn("2026-03-01", 5000, "Income", "Acme Payroll"),
+    txn("2026-03-05", -1200, "Groceries"),
+    txn("2026-03-10", -800, "Housing"),
+    txn("2026-04-01", 5000, "Income", "Acme Payroll"),
+    txn("2026-04-07", -400, "Dining"),
+  ];
+  const streams: IncomeStream[] = [
+    { id: "s1", source: "Acme Payroll", amount: 5000, cadence: "monthly", nextDate: "2027-01-01", kind: "paycheck", active: true },
+  ];
+  const outs: OutflowStream[] = [
+    { id: "o1", name: "Rent", amount: 2000, cadence: "monthly", nextDate: "2027-01-01", category: "Housing" as any, kind: "rent" },
+  ];
+  const budgets = { Groceries: 600, Travel: 300 };
+  const planned: PlannedItem[] = [
+    { id: "p1", name: "Vacation", kind: "expense", amount: 4000, category: "Travel", startMonth: "2027-07", endMonth: "2027-07" },
+  ];
+  const NOW = new Date("2026-12-15T00:00:00Z");
+
+  it("sums 2026 actuals from transactions and groups spend by category group", () => {
+    const b = deriveAnnualBridge(2026, null, tx2026, streams, outs, budgets, planned, catParents, NOW);
+    expect(b.actual).toBe(true);
+    expect(b.totalIn).toBe(10000);              // two 5k paychecks
+    expect(b.totalOut).toBe(2400);              // 1200 + 800 + 400
+    expect(b.saved).toBe(7600);
+    // Spend grouped: Everyday (1200+400) and Home (800).
+    const everyday = b.spend.find((g) => g.group === "Everyday");
+    expect(everyday?.amount).toBe(1600);
+    expect(b.spend.find((g) => g.group === "Home")?.amount).toBe(800);
+    // Income attributed to the matching stream.
+    expect(b.income[0].label).toBe("Acme Payroll");
+    expect(b.income[0].amount).toBe(10000);
+  });
+
+  it("does NOT fabricate past empty months (Jan/Feb 2026 excluded)", () => {
+    const b = deriveAnnualBridge(2026, null, tx2026, streams, outs, budgets, planned, catParents, NOW);
+    const included = b.months.filter((m) => m.included).map((m) => m.key);
+    expect(included).toEqual(["2026-03", "2026-04"]);
+  });
+
+  it("projects a full 2027 from streams + bills + budgets (×12)", () => {
+    const b = deriveAnnualBridge(2027, null, tx2026, streams, outs, budgets, planned, catParents, NOW);
+    expect(b.actual).toBe(false);
+    expect(b.months.every((m) => m.included)).toBe(true);        // all 12 projected
+    expect(b.totalIn).toBe(5000 * 12);                            // one monthly stream
+    // Out = rent 2000*12 + budgets (600+300)*12 + vacation 4000 (one month)
+    expect(b.totalOut).toBe(2000 * 12 + 900 * 12 + 4000);
+  });
+
+  it("isolates a single month and surfaces the planned-item spike", () => {
+    const jul = deriveAnnualBridge(2027, "2027-07", tx2026, streams, outs, budgets, planned, catParents, NOW);
+    const jun = deriveAnnualBridge(2027, "2027-06", tx2026, streams, outs, budgets, planned, catParents, NOW);
+    expect(jul.totalOut - jun.totalOut).toBe(4000);              // the vacation lands only in July
+    expect(jul.spend.find((g) => g.group === "Travel")?.amount).toBe(300 + 4000);
   });
 });

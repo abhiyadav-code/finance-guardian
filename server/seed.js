@@ -33,10 +33,10 @@ export const seedAccounts = [
   // the promo is live; payment auto-fills to the minimum due — payment left null).
   { id: "cc4", name: "Citi Balance Transfer", balance: -8200.00, type: "credit", mask: "··2569", institution: "Seed", debtClass: "revolving",
     owner: "You",     apr: 0.2099, creditLimit: 15000, statementBalance: 8200, minDue: 125, dueDay: 20, autopay: true,
-    promoKind: "balance_transfer", balanceTransferDate: "2025-07-15", promoAprUntil: "2027-01-15", payStatus: "paid", notes: "0% balance transfer" },
+    promoKind: "balance_tx_only", balanceTransferDate: "2025-07-15", promoAprUntil: "2027-01-15", payStatus: "paid", notes: "0% balance transfer" },
   { id: "cc5", name: "BofA Visa",          balance: -12500.00, type: "credit", mask: "··1529", institution: "Seed", debtClass: "revolving",
     owner: "You",     apr: 0.2174, creditLimit: 22000, statementBalance: 12500, minDue: 150, dueDay: 5,  autopay: true,
-    promoKind: "balance_transfer", balanceTransferDate: "2025-10-10", promoAprUntil: "2027-04-15", payStatus: "unpaid", notes: "Atmos Rewards — 0% BT" },
+    promoKind: "balance_tx_only", balanceTransferDate: "2025-10-10", promoAprUntil: "2027-04-15", payStatus: "unpaid", notes: "Atmos Rewards — 0% BT" },
 
   // Zero balance: open, nothing owed.
   { id: "cc6", name: "Discover it",        balance:      0.00, type: "credit", mask: "··0557", institution: "Seed", debtClass: "revolving",

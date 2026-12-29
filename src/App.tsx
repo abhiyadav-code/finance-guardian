@@ -14,6 +14,8 @@ import CashFlow from "./pages/CashFlow.tsx";
 import Liabilities from "./pages/Liabilities.tsx";
 import Loans from "./pages/Loans.tsx";
 import Accounts from "./pages/Accounts.tsx";
+import Advisor from "./pages/Advisor.tsx";
+import Goals from "./pages/Goals.tsx";
 
 const queryClient = new QueryClient();
 
@@ -38,6 +40,8 @@ const App = () => {
             <Route path="/liabilities" element={<Liabilities />} />
             <Route path="/loans" element={<Loans />} />
             <Route path="/accounts" element={<Accounts />} />
+            <Route path="/advisor" element={<Advisor />} />
+            <Route path="/goals" element={<Goals />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

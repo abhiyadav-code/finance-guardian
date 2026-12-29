@@ -12,6 +12,7 @@ import * as store from "./db.js";
 import * as plaid from "./plaid.js";
 import { computeBrief } from "./brief.js";
 import { aiConfigured, suggestBudgetCuts } from "./ai.js";
+import * as gordon from "./gordon.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
@@ -155,6 +156,26 @@ api.delete("/planned/:id", wrap((req, res) => {
   ok(res);
 }));
 
+// ----- Long-term goals (FIRE / 529 / debt cliff / runway) -----
+api.get("/goals", wrap((_req, res) => res.json({ goals: store.getGoals() })));
+api.post("/goals", wrap((req, res) => {
+  if (!req.body?.name || !String(req.body.name).trim()) return res.status(400).json({ error: "name required" });
+  try {
+    res.json({ id: store.createGoal(req.body) });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : "invalid goal" });
+  }
+}));
+api.patch("/goals/:id", wrap((req, res) => {
+  if (!store.updateGoal(req.params.id, req.body ?? {})) return res.status(404).json({ error: "goal not found" });
+  gordon.writeLiveStateMirror(); // let Gordon see milestone/target edits
+  ok(res);
+}));
+api.delete("/goals/:id", wrap((req, res) => {
+  if (!store.deleteGoal(req.params.id)) return res.status(404).json({ error: "goal not found" });
+  ok(res);
+}));
+
 // ----- Budget savings suggestions (Claude when configured, else heuristic) -----
 api.post("/budget/suggest", async (req, res) => {
   try {
@@ -289,6 +310,31 @@ api.post("/plaid/exchange", asyncWrap(async (req, res) => {
 
 api.post("/plaid/sync", asyncWrap(async (_req, res) => {
   const result = await plaid.syncAll();
+  gordon.writeLiveStateMirror(); // refresh Gordon's mirror with new balances
+  res.json(result);
+}));
+
+// ----- Gordon (Gemini advisor) bridge -----
+// Ingest a GordonFeedPayload directly (the file-bridge watcher does the same).
+api.post("/gordon/ingest", wrap((req, res) => {
+  const feed = req.body ?? {};
+  if (!feed || typeof feed !== "object") return res.status(400).json({ error: "JSON payload required" });
+  const result = store.ingestGordonFeed(feed);
+  gordon.writeLiveStateMirror();
+  res.json(result);
+}));
+// Poll the file bridge on demand (the "↻ Sync from Gordon" button). Always
+// refreshes the outbound mirror too, so Gordon sees the latest live state.
+api.post("/gordon/sync", wrap((_req, res) => {
+  const result = gordon.maybeIngestFeed();
+  gordon.writeLiveStateMirror();
+  res.json(result ?? { ingested: 0, note: "no newer feed" });
+}));
+// React to a recommendation: accept (-> goal + budget), dismiss, or modify.
+api.post("/gordon/recommendations/:id/react", wrap((req, res) => {
+  const { action, userNote } = req.body ?? {};
+  const result = gordon.reactToRecommendation(req.params.id, action, userNote ?? null);
+  if (!result.ok) return res.status(result.error === "recommendation not found" ? 404 : 400).json(result);
   res.json(result);
 }));
 
@@ -319,4 +365,5 @@ app.listen(PORT, () => {
   console.log(`Finance Guardian [${INSTANCE}] · Plaid ${plaid.plaidStatus().env}${plaid.isConfigured() ? "" : " (not configured)"}`);
   console.log(`  API   http://localhost:${PORT}${BASE_PATH}/api`);
   if (existsSync(distDir)) console.log(`  App   http://localhost:${PORT}${BASE_PATH}/`);
+  gordon.startBridge(); // mirror live state + watch gordon_feed.json
 });

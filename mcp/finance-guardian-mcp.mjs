@@ -60,13 +60,24 @@ function overview(state) {
   const topCategories = [...spend.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
     .map(([category, m]) => ({ category, monthlySpend: Math.round(m) }));
 
+  // 0%-promo deferred debt still sitting at 0% (a "debt cliff" to plan for)
+  const today = new Date().toISOString().slice(0, 10);
+  const deferredPromo = accounts
+    .filter((a) => (a.type === "credit" || a.type === "loan") && a.promoAprUntil && a.promoAprUntil >= today)
+    .reduce((s, a) => s + owedOf(a), 0);
+
   return {
     netWorth, liquidCash: liquid, investments, totalDebt: debt,
+    deferredPromoBalance: Math.round(deferredPromo),
     monthlyIncome: Math.round(monthlyIncome),
     monthlyBills: Math.round(monthlyBills),
     monthlyBudgetedDiscretionary: Math.round(monthlyDiscretionary),
     projectedMonthlyNet: Math.round(projectedMonthlyNet),
     accountCount: accounts.length,
+    goalCount: (state.goals || []).length,
+    advisorScore: state.gordon?.postureSnapshot?.currentScore ?? null,
+    advisorProjectedScore: state.gordon?.postureSnapshot?.projectedScore ?? null,
+    pendingRecommendations: (state.gordon?.recommendations || []).filter((r) => r.status === "pending_review").length,
     topSpendCategories: topCategories,
   };
 }
@@ -77,6 +88,7 @@ function humanOverview(o) {
     `  · Liquid cash (checking+savings): ${usd(o.liquidCash)}`,
     `  · Investments: ${usd(o.investments)}`,
     `  · Total debt owed: ${usd(o.totalDebt)}`,
+    `  · Of which at 0% promo (plan the cliff): ${usd(o.deferredPromoBalance)}`,
     ``,
     `Monthly cash flow:`,
     `  · Recurring income: ${usd(o.monthlyIncome)}`,
@@ -86,6 +98,11 @@ function humanOverview(o) {
     ``,
     `Top spend categories (trailing 90d, monthly):`,
     ...o.topSpendCategories.map((c) => `  · ${c.category}: ${usd(c.monthlySpend)}/mo`),
+    ``,
+    `Long-term goals on file: ${o.goalCount} (use list_goals)`,
+    o.advisorScore != null
+      ? `Advisor (Gordon) posture: ${o.advisorScore} -> ${o.advisorProjectedScore} / 100, ${o.pendingRecommendations} pending recommendation(s) (use get_advisor_posture, list_recommendations)`
+      : `Advisor (Gordon): no feed on file yet`,
   ].join("\n");
 }
 
@@ -99,13 +116,32 @@ const TOOLS = [
   },
   {
     name: "list_accounts",
-    description: "All accounts with balance, type (checking/savings/investment/credit/loan), owner, and institution. Credit/loan balances are negative (money owed).",
+    description: "All accounts with balance, type (checking/savings/investment/credit/loan), owner, institution, and data freshness (balanceSource: plaid|monarch_csv|manual, balanceUpdatedAt). Credit/loan balances are negative (money owed).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "list_liabilities",
-    description: "Debts only (credit cards + loans) with amount owed, APR, minimum due, credit limit, and any 0%-promo end date — for debt-paydown and avalanche/snowball planning.",
+    description: "Debts only (credit cards + loans) with amount owed, currentApr (0 while a 0% promo is live) vs postPromoApr (go-to rate), promoKind (balance_tx_only|purchase_only|both) and promoAprUntil, minimum due, planned payment, avg monthly spend, and credit limit — for debt-paydown, 0%-cliff and sinking-fund planning.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_goals",
+    description: "Active goals on file (manual + advisor-accepted) with target/current amount, monthly allocation, target date, milestone checklists (done/total), linked accounts, and live progress %. The stateful plan to analyze and track against.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_advisor_posture",
+    description: "Gordon's (the advisor) latest posture read: current vs projected wealth score, pillar breakdown, headline KPIs, and the session summary. Use to understand the advisor's current assessment before giving advice.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_recommendations",
+    description: "Gordon's recommendations and the user's reaction to each (pending_review | accepted | dismissed): headline, urgency, impact, score boost, and the proposed goal. Use to see what the advisor suggested and what the user chose to act on.",
+    inputSchema: {
+      type: "object",
+      properties: { status: { type: "string", description: "Filter by status: pending_review | accepted | dismissed (default: all)." } },
+      additionalProperties: false,
+    },
   },
   {
     name: "category_spend",
@@ -147,6 +183,7 @@ async function callTool(name, args = {}) {
       const rows = (state.accounts || []).map((a) => ({
         name: a.nickname || a.name, type: a.type, balance: Math.round(a.balance || 0),
         owner: a.owner ?? null, institution: a.institution ?? null, mask: a.mask ?? null,
+        balanceSource: a.balanceSource ?? null, balanceUpdatedAt: a.balanceUpdatedAt ?? null,
       })).sort((a, b) => b.balance - a.balance);
       return toolResult(JSON.stringify(rows, null, 2));
     }
@@ -155,12 +192,71 @@ async function callTool(name, args = {}) {
         .filter((a) => a.type === "credit" || a.type === "loan")
         .map((a) => ({
           name: a.nickname || a.name, type: a.type, owed: Math.round(owedOf(a)),
-          apr: a.apr ?? null, minDue: a.minDue ?? null, creditLimit: a.creditLimit ?? null,
-          promoAprUntil: a.promoAprUntil ?? null, owner: a.owner ?? null,
+          currentApr: a.currentApr ?? null, postPromoApr: a.postPromoApr ?? a.apr ?? null,
+          promoKind: a.promoKind ?? null, promoAprUntil: a.promoAprUntil ?? null,
+          minDue: a.minDue ?? null, plannedPayment: a.plannedPayment ?? null,
+          avgMonthlySpend: a.avgMonthlySpend ?? null, creditLimit: a.creditLimit ?? null,
+          owner: a.owner ?? null, balanceSource: a.balanceSource ?? null,
         }))
         .sort((a, b) => b.owed - a.owed);
       const total = rows.reduce((s, r) => s + r.owed, 0);
-      return toolResult(`Total owed: ${usd(total)} across ${rows.length} liabilities.\n\n${JSON.stringify(rows, null, 2)}`);
+      const today = new Date().toISOString().slice(0, 10);
+      const promo = rows.filter((r) => r.promoAprUntil && r.promoAprUntil >= today).reduce((s, r) => s + r.owed, 0);
+      return toolResult(`Total owed: ${usd(total)} across ${rows.length} liabilities. At 0% promo: ${usd(promo)}.\n\n${JSON.stringify(rows, null, 2)}`);
+    }
+    case "list_goals": {
+      const goals = (state.goals || []).filter((g) => (g.status ?? "active") !== "archived");
+      if (!goals.length) return toolResult("No active goals on file yet.");
+      const accounts = state.accounts || [];
+      const enriched = goals.map((g) => {
+        const ms = g.milestones || [];
+        const msDone = ms.filter((m) => m.done).length;
+        let progressPct = null;
+        if (g.linkedAccountMasks?.length && g.targetAmount) {
+          const stillOwed = accounts
+            .filter((a) => g.linkedAccountMasks.some((mask) => `${a.mask || ""}${a.name || ""}${a.nickname || ""}`.toLowerCase().includes(String(mask).toLowerCase())))
+            .reduce((s, a) => s + owedOf(a), 0);
+          progressPct = Math.min(100, Math.round((Math.max(0, g.targetAmount - stillOwed) / g.targetAmount) * 100));
+        } else if (ms.length) progressPct = Math.round((msDone / ms.length) * 100);
+        else if (g.targetAmount && g.currentAmount != null) progressPct = Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100));
+        return {
+          id: g.id, name: g.name, category: g.category ?? null, source: g.source ?? null,
+          targetAmount: g.targetAmount ?? null, currentAmount: g.currentAmount ?? null,
+          monthlyAllocation: g.monthlyAllocation ?? null, targetDate: g.targetDate ?? null,
+          progressPct, milestones: `${msDone}/${ms.length} done`, milestoneDetail: ms,
+          linkedAccountMasks: g.linkedAccountMasks ?? [],
+        };
+      });
+      return toolResult(`${enriched.length} active goal(s):\n\n${JSON.stringify(enriched, null, 2)}`);
+    }
+    case "get_advisor_posture": {
+      const g = state.gordon;
+      if (!g || !g.postureSnapshot) return toolResult("No advisor posture on file yet (Gordon hasn't pushed a feed).");
+      const s = g.postureSnapshot;
+      const lines = [
+        `Wealth posture: ${s.currentScore ?? "?"} -> ${s.projectedScore ?? s.currentScore ?? "?"} / 100 (current -> if the user acts)`,
+        g.advisorSessionSummary ? `\nSession summary: ${g.advisorSessionSummary}` : "",
+        g.generatedAt ? `Generated: ${g.generatedAt}` : "",
+        `\nPillars:`,
+        ...(s.pillars || []).map((p) => `  · ${p.label}: ${p.score}/${p.maxScore}${p.summary ? ` — ${p.summary}` : ""}`),
+        `\nKPIs:`,
+        ...(s.kpis || []).map((k) => `  · ${k.label}: ${k.value}${k.sublabel ? ` (${k.sublabel})` : ""}`),
+      ].filter(Boolean);
+      return toolResult(`${lines.join("\n")}\n\n---\nJSON:\n${JSON.stringify({ ...s, advisorSessionSummary: g.advisorSessionSummary, generatedAt: g.generatedAt }, null, 2)}`);
+    }
+    case "list_recommendations": {
+      const g = state.gordon;
+      let recs = g?.recommendations || [];
+      if (args.status) recs = recs.filter((r) => r.status === args.status);
+      if (!recs.length) return toolResult(args.status ? `No recommendations with status "${args.status}".` : "No recommendations on file yet.");
+      const slim = recs.map((r) => ({
+        id: r.id, rank: r.rank ?? null, status: r.status, urgency: r.urgency ?? null,
+        headline: r.headline, oneLiner: r.oneLiner ?? null, impactBadge: r.impactBadge ?? null,
+        scoreBoost: r.scoreBoost ?? null, userNote: r.userNote ?? null,
+        proposedGoal: r.proposedGoal ? { id: r.proposedGoal.id, title: r.proposedGoal.title, targetAmount: r.proposedGoal.targetAmount, targetDate: r.proposedGoal.targetDate } : null,
+      }));
+      const counts = recs.reduce((m, r) => ((m[r.status] = (m[r.status] || 0) + 1), m), {});
+      return toolResult(`${recs.length} recommendation(s) — ${JSON.stringify(counts)}:\n\n${JSON.stringify(slim, null, 2)}`);
     }
     case "category_spend": {
       const sinceDays = Number(args.sinceDays) > 0 ? Number(args.sinceDays) : 90;

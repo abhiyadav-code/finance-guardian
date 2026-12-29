@@ -53,6 +53,57 @@ export type AppState = {
   catParents?: Record<string, string | null>;
   fundingSnapshot: number | null;
   plannedItems: import("./cashflow-data").PlannedItem[];
+  goals?: Goal[];
+  /** Gordon (Gemini advisor) advisory feed, null until a feed is ingested */
+  gordon?: GordonState | null;
+};
+
+export type Milestone = { id: string; label: string; done: boolean };
+
+/** A long-term fiduciary goal (FIRE, 529, debt cliff, runway, Gordon-proposed). */
+export type Goal = {
+  id: string;
+  name: string;
+  category?: string | null;
+  targetAmount?: number | null;
+  currentAmount?: number | null;
+  targetDate?: string | null;
+  monthlyAllocation?: number | null;
+  linkedAccountIds?: string[];
+  linkedAccountMasks?: string[];
+  milestones?: Milestone[];
+  status?: string | null;
+  source?: string | null;
+  recId?: string | null;
+  annualContribution?: number | null;
+  conservativeCagr?: number | null;
+  inflationRate?: number | null;
+  safeWithdrawalRate?: number | null;
+  notes?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+// ----- Gordon advisory feed (all data-driven; FG renders whatever is present) -----
+export type GordonKpi = { id: string; label: string; value: number; format: string; sublabel?: string };
+export type GordonPillar = { id: string; label: string; score: number; maxScore: number; summary?: string };
+export type GordonRec = {
+  id: string; rank?: number; urgency?: string; headline: string; oneLiner?: string;
+  impactBadge?: string; scoreBoost?: number; status?: string; userNote?: string | null;
+  detailsDrawer?: { summary?: string; tableHeaders?: string[]; tableRows?: string[][] };
+  proposedGoal?: Partial<Goal> & { title?: string };
+};
+export type GordonBucket = { id: string; label: string; plannedMonthly: number; color?: string; categoryFilter?: string[]; linkedGoalId?: string };
+export type GordonTrajPoint = { year: number; age?: number; baseline: number; recommended: number; milestone?: string };
+export type GordonState = {
+  schemaVersion?: string;
+  generatedAt?: string;
+  lastIngestedAt?: string;
+  advisorSessionSummary?: string;
+  postureSnapshot?: { currentScore?: number; projectedScore?: number; pillars?: GordonPillar[]; kpis?: GordonKpi[] };
+  recommendations?: GordonRec[];
+  cashFlowAllocationModel?: { title?: string; monthlyNetBaseInflow?: number; buckets?: GordonBucket[] };
+  portfolioTrajectoryModel?: { points?: GordonTrajPoint[] };
 };
 
 export type CategoryGroup = { group: string; subcategories: string[] };
@@ -90,6 +141,12 @@ export type Api = {
   updatePlanned: (id: string, patch: Partial<import("./cashflow-data").PlannedItem>) => Promise<unknown>;
   deletePlanned: (id: string) => Promise<unknown>;
   budgetSuggest: (goal: string) => Promise<{ source: "ai" | "heuristic"; suggestions: BudgetSuggestion[] }>;
+  // Gordon advisor bridge + goals
+  gordonSync: () => Promise<{ ingested: number; note?: string }>;
+  reactToRecommendation: (id: string, action: "accept" | "dismiss" | "modify", userNote?: string | null) => Promise<unknown>;
+  updateGoal: (id: string, patch: Partial<Goal>) => Promise<unknown>;
+  createGoal: (goal: Partial<Goal>) => Promise<{ id: string }>;
+  deleteGoal: (id: string) => Promise<unknown>;
   config: () => Promise<{ instance: string; plaid: { configured: boolean; env: string }; ai?: { configured: boolean } }>;
   plaidStatus: () => Promise<{ configured: boolean; env: string }>;
   plaidLinkToken: () => Promise<{ link_token: string }>;
@@ -110,6 +167,11 @@ const liveApi: Api = {
     req("POST", "/budgets", { category, amount }),
   addCategory: (name, parent = null) => req("POST", "/categories", { name, parent }),
   setCategoryParent: (name, parent) => req("PATCH", `/categories/${encodeURIComponent(name)}`, { parent }),
+  gordonSync: () => req("POST", "/gordon/sync"),
+  reactToRecommendation: (id, action, userNote = null) => req("POST", `/gordon/recommendations/${encodeURIComponent(id)}/react`, { action, userNote }),
+  updateGoal: (id, patch) => req("PATCH", `/goals/${encodeURIComponent(id)}`, patch),
+  createGoal: (goal) => req("POST", "/goals", goal),
+  deleteGoal: (id) => req("DELETE", `/goals/${encodeURIComponent(id)}`),
   toggleIncome: (id) => req("POST", `/income/${id}/toggle`),
   setIncomeAmount: (id, amount) =>
     req("POST", `/income/${id}/amount`, { amount }),
@@ -246,6 +308,11 @@ const demoApi: Api = {
     }
     return { payments: months, balances };
   },
+  gordonSync: async () => ({ ingested: 0, note: "demo" }),
+  reactToRecommendation: async () => ({ ok: true }),
+  updateGoal: async () => ({ ok: true }),
+  createGoal: async () => ({ id: "demo_goal" }),
+  deleteGoal: async () => ({ ok: true }),
   config: async () => ({ instance: "demo", plaid: { configured: false, env: "sandbox" } }),
   plaidStatus: async () => ({ configured: false, env: "sandbox" }),
   plaidLinkToken: async () => ({ link_token: "" }),

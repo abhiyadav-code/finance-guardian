@@ -17,7 +17,7 @@ import {
   seedIncome, seedOutflows, seedBudgets,
   type IncomeStream, type OutflowStream, type PlannedItem,
 } from "./cashflow-data";
-import { api, type CategoryGroup } from "./api";
+import { api, type CategoryGroup, type Goal, type GordonState } from "./api";
 import { toast } from "sonner";
 
 export type { Account } from "./finance-data";
@@ -30,6 +30,8 @@ export type LiabilityPatch = Partial<
     | "minDue" | "dueDay" | "autopay" | "liabilityGroup" | "notes"
     | "payment" | "paymentDate" | "payStatus" | "debtClass"
     | "promoKind" | "promoAprUntil" | "balanceTransferDate"
+    | "currentApr" | "postPromoApr" | "plannedPayment" | "avgMonthlySpend"
+    | "balanceSource" | "balanceUpdatedAt" | "lastMonarchImportAt"
   >
 >;
 
@@ -50,6 +52,10 @@ type State = {
   fundingSnapshot: number | null;
   /** forward-looking one-off / seasonal cash-flow adjustments */
   plannedItems: PlannedItem[];
+  /** long-term goals (manual + Gordon-accepted) */
+  goals: Goal[];
+  /** Gordon (Gemini advisor) advisory feed, null until ingested */
+  gordon: GordonState | null;
   hydrated: boolean;
 
   hydrate: () => Promise<void>;
@@ -92,6 +98,17 @@ type State = {
   removeAccount: (id: string) => void;
   /** remove a custom category from the picklist */
   removeCategory: (name: string) => void;
+  // ----- Gordon advisor + goals -----
+  /** pull a newer gordon_feed.json from the bridge, then rehydrate */
+  syncFromGordon: () => Promise<number>;
+  /** accept / dismiss / modify a Gordon recommendation (accept promotes a goal) */
+  reactToRecommendation: (id: string, action: "accept" | "dismiss" | "modify", userNote?: string | null) => Promise<void>;
+  /** create a goal yourself (manual); resolves with its id */
+  addGoal: (input: Partial<Goal> & { name: string }) => Promise<string | null>;
+  /** patch a goal (toggle a milestone, edit target/allocation, archive) */
+  updateGoal: (id: string, patch: Partial<Goal>) => void;
+  /** remove a goal */
+  removeGoal: (id: string) => void;
 };
 
 const initialBudgets = Object.fromEntries(
@@ -131,6 +148,8 @@ export const useFinanceStore = create<State>((set, get) => ({
   catParents: {},
   fundingSnapshot: seedAccounts.find((a) => a.isFunding)?.balance ?? null,
   plannedItems: [],
+  goals: [],
+  gordon: null,
   hydrated: false,
 
   hydrate: async () => {
@@ -147,6 +166,8 @@ export const useFinanceStore = create<State>((set, get) => ({
         catParents: state.catParents ?? {},
         fundingSnapshot: state.fundingSnapshot ?? null,
         plannedItems: state.plannedItems ?? [],
+        goals: state.goals ?? [],
+        gordon: state.gordon ?? null,
         hydrated: true,
       });
     } catch (e) {
@@ -312,6 +333,51 @@ export const useFinanceStore = create<State>((set, get) => ({
   removeCategory: (name) => {
     set((s) => ({ categories: s.categories.filter((c) => c.toLowerCase() !== name.toLowerCase()) }));
     persist(api.deleteCategory(name), "removeCategory");
+  },
+  syncFromGordon: async () => {
+    try {
+      const { ingested } = await api.gordonSync();
+      await get().hydrate();
+      return ingested ?? 0;
+    } catch (e) {
+      console.error("[finance-store] syncFromGordon failed:", e);
+      toast.error("Couldn't sync from Gordon", { description: "The backend may be offline." });
+      return 0;
+    }
+  },
+  reactToRecommendation: async (id, action, userNote = null) => {
+    // optimistic: reflect the new status immediately
+    set((s) => s.gordon ? ({
+      gordon: { ...s.gordon, recommendations: (s.gordon.recommendations ?? []).map((r) =>
+        r.id === id ? { ...r, status: action === "accept" ? "accepted" : action === "dismiss" ? "dismissed" : "modified" } : r) },
+    }) : {});
+    try {
+      await api.reactToRecommendation(id, action, userNote);
+      await get().hydrate(); // pull the authoritative goal/budget changes
+    } catch (e) {
+      console.error("[finance-store] reactToRecommendation failed:", e);
+      toast.error("Couldn't save your decision", { description: "The backend may be offline." });
+      await get().hydrate();
+    }
+  },
+  addGoal: async (input) => {
+    try {
+      const { id } = await api.createGoal({ source: "manual", status: "active", ...input });
+      set((s) => ({ goals: [...s.goals, { id, source: "manual", status: "active", milestones: [], ...input }] }));
+      return id;
+    } catch (e) {
+      console.error("[finance-store] addGoal failed:", e);
+      toast.error("Couldn't add goal", { description: "The backend may be offline." });
+      return null;
+    }
+  },
+  updateGoal: (id, patch) => {
+    set((s) => ({ goals: s.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
+    persist(api.updateGoal(id, patch), "updateGoal");
+  },
+  removeGoal: (id) => {
+    set((s) => ({ goals: s.goals.filter((g) => g.id !== id) }));
+    persist(api.deleteGoal(id), "removeGoal");
   },
 }));
 

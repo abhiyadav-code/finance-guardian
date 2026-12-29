@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Area, AreaChart, ResponsiveContainer, YAxis } from "recharts";
 import {
   ArrowLeft, Landmark, PiggyBank, LineChart, CreditCard, Banknote,
-  Pencil, Plus, Trash2, PenLine,
+  Pencil, Plus, Trash2, PenLine, Info,
 } from "lucide-react";
 import { TopBar } from "@/components/finance/TopBar";
 import { Input } from "@/components/ui/input";
@@ -33,10 +33,22 @@ const TYPE_OPTIONS: { value: AccountType; label: string }[] = [
 const asOf = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
 
+// Short relative age for a balance's last change ("today", "3d ago", or a date).
+const relDate = (iso?: string | null): string | null => {
+  if (!iso) return null;
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days}d ago`;
+  return asOf(iso);
+};
+const SOURCE_LABEL: Record<string, string> = { plaid: "bank sync", monarch_csv: "Monarch import", manual: "set by you" };
+
 const Accounts = () => {
   const allAccounts = useFinanceStore((s) => s.accounts);
   const [addOpen, setAddOpen] = useState(false);
   const [ownerFilter, setOwnerFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "balance">("default");
 
   // Distinct owners present, for the filter chips.
   const owners = useMemo(() => {
@@ -58,8 +70,16 @@ const Accounts = () => {
     return { assets, debt, net: assets - debt };
   }, [accounts]);
 
+  // Sort within each type group: by display name (A→Z) or by size (largest
+  // balance/owed first). "default" keeps the natural order.
+  const sortItems = (items: Account[]) => {
+    if (sortBy === "name") return [...items].sort((a, b) => accountLabel(a).localeCompare(accountLabel(b)));
+    if (sortBy === "balance") return [...items].sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+    return items;
+  };
+
   const groups = TYPE_ORDER
-    .map((type) => ({ type, items: accounts.filter((a) => a.type === type) }))
+    .map((type) => ({ type, items: sortItems(accounts.filter((a) => a.type === type)) }))
     .filter((g) => g.items.length > 0);
 
   const chip = (val: string, label: string) => (
@@ -94,15 +114,31 @@ const Accounts = () => {
           </Button>
         </div>
 
-        {/* Owner filter */}
-        {(owners.list.length > 0 || owners.anyUnassigned) && (
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Owner</span>
-            {chip("all", "All")}
-            {owners.list.map((o) => chip(o, o))}
-            {owners.anyUnassigned && chip("Unassigned", "Unassigned")}
+        {/* Owner filter + sort */}
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+          {(owners.list.length > 0 || owners.anyUnassigned) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Owner</span>
+              {chip("all", "All")}
+              {owners.list.map((o) => chip(o, o))}
+              {owners.anyUnassigned && chip("Unassigned", "Unassigned")}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Sort</span>
+            {([["default", "Default"], ["name", "Name"], ["balance", "Balance"]] as const).map(([val, label]) => (
+              <button
+                key={val}
+                onClick={() => setSortBy(val)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                  sortBy === val ? "bg-primary text-primary-foreground" : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        )}
+        </div>
 
         {/* Snapshot */}
         <section className="panel mt-4 grid gap-3 p-6 sm:grid-cols-3 md:p-8">
@@ -183,13 +219,32 @@ function AccountRow({ account: a }: { account: Account }) {
         {a.isManual && <ManualSparkline id={a.id} />}
         <div className="text-right">
           <p className={`font-mono-fin text-lg tabular-nums ${negative ? "text-destructive" : ""}`}>{fmtCents(a.balance)}</p>
-          {a.isManual && a.balanceAsof && (
-            <p className="text-[10px] text-muted-foreground">as of {asOf(a.balanceAsof)}</p>
-          )}
+          <BalanceFreshness account={a} />
         </div>
         <EditAccount account={a} />
       </div>
     </div>
+  );
+}
+
+// When the balance last actually CHANGED (not the last sync), with source + staleness.
+function BalanceFreshness({ account: a }: { account: Account }) {
+  const when = a.balanceUpdatedAt ?? a.balanceAsof ?? null;
+  const rel = relDate(when);
+  const ageDays = when ? Math.floor((Date.now() - new Date(when).getTime()) / 86_400_000) : Infinity;
+  const stale = ageDays > 14; // includes never-tracked
+  const src = a.balanceSource ? (SOURCE_LABEL[a.balanceSource] ?? a.balanceSource) : null;
+  const title = when
+    ? `Balance last changed ${asOf(when)}${src ? ` · ${src}` : ""}. This is when the amount last moved — not the last sync.`
+    : "This balance hasn't changed since tracking began (or was never synced). Sync it, or edit a manual account, to refresh.";
+  return (
+    <p
+      className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${stale ? "text-foreground/70" : "text-muted-foreground"}`}
+      title={title}
+    >
+      <Info className="h-2.5 w-2.5 opacity-60" />
+      {rel ? `updated ${rel}` : "not tracked yet"}{stale && rel ? " · stale" : ""}
+    </p>
   );
 }
 
@@ -240,7 +295,7 @@ function EditAccount({ account: a }: { account: Account }) {
     if ((owner.trim() || null) !== (a.owner ?? null)) updateLiability(a.id, { owner: owner.trim() || null });
     const pu = promoUntil || null;
     if (isDebt && pu !== ((a.promoAprUntil ?? "").slice(0, 10) || null)) {
-      updateLiability(a.id, { promoAprUntil: pu, promoKind: pu ? (a.promoKind ?? "purchase") : null });
+      updateLiability(a.id, { promoAprUntil: pu, promoKind: pu ? (a.promoKind ?? "both") : null });
     }
     setOpen(false);
     toast.success(`Updated ${nick.trim() || a.name}`);

@@ -35,6 +35,8 @@ export function TopBar() {
 
         <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">
           <NavLink to="/" end className="hover:text-foreground" activeClassName="text-foreground">Dashboard</NavLink>
+          <NavLink to="/advisor" className="hover:text-foreground" activeClassName="text-foreground">Advisor</NavLink>
+          <NavLink to="/goals" className="hover:text-foreground" activeClassName="text-foreground">Goals</NavLink>
           <NavLink to="/accounts" className="hover:text-foreground" activeClassName="text-foreground">Accounts</NavLink>
           <NavLink to="/cash-flow" className="hover:text-foreground" activeClassName="text-foreground">Cash flow</NavLink>
           <NavLink to="/liabilities" className="hover:text-foreground" activeClassName="text-foreground">Liabilities</NavLink>

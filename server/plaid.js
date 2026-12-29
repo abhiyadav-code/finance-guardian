@@ -260,10 +260,25 @@ async function syncItem(item) {
   let txRemoved = 0;
   let holdingsCount = 0;
 
-  // 1) Accounts + balances
-  const acctResp = await c.accountsGet({ access_token: accessToken });
+  // 1) Accounts + balances. Use /accounts/balance/get (accountsBalanceGet), which
+  // forces a REAL-TIME balance refresh from the institution. Plain accountsGet
+  // returns Plaid's CACHED balance (refreshed on Plaid's own cadence, often ~1x/day),
+  // so it can trail the bank by hours/a day and miss a recent deposit — which makes
+  // repeated "Sync" clicks keep showing the same stale number. Fall back to the
+  // cached call only if the real-time one fails.
+  let acctResp;
+  try {
+    acctResp = await c.accountsBalanceGet({ access_token: accessToken });
+  } catch (e) {
+    console.warn("[plaid] balanceGet failed, using cached accountsGet:", e?.response?.data?.error_code || e?.message);
+    acctResp = await c.accountsGet({ access_token: accessToken });
+  }
   for (const a of acctResp.data.accounts) {
     const mapped = mapAccount(a, item.item_id, institutionName);
+    // Diagnostic: show exactly what Plaid returned for cash accounts (current vs available).
+    if (a.type === "depository") {
+      console.error(`[plaid][balance] ${a.mask || a.name}: current=${a.balances?.current} available=${a.balances?.available} lastUpdated=${a.balances?.last_updated_datetime ?? "n/a"} -> stored ${mapped.balance}`);
+    }
     store.upsertAccount(mapped);
     accountsAdded++;
     // Tag debt accounts: classify revolving vs installment, and pull the credit

@@ -594,7 +594,7 @@ function AccountIdentity({ account: a }: { account: Account }) {
         {promo && (
           <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">
             <BadgePercent className="h-2.5 w-2.5" />
-            {a.promoKind === "balance_transfer" ? "0% BT" : "0% intro"} · till {monthYear(a.promoAprUntil)}
+            {a.promoKind === "balance_tx_only" ? "0% BT" : a.promoKind === "purchase_only" ? "0% purchases" : "0%"} · till {monthYear(a.promoAprUntil)}
           </span>
         )}
       </div>
@@ -728,11 +728,16 @@ function EditLiability({ account }: { account: Account }) {
   const [promoKind, setPromoKind] = useState<PromoKind | typeof PROMO_NONE>(account.promoKind ?? PROMO_NONE);
   const [promoUntil, setPromoUntil] = useState((account.promoAprUntil ?? "").slice(0, 10));
   const [btDate, setBtDate] = useState((account.balanceTransferDate ?? "").slice(0, 10));
+  const pct = (n?: number | null) => (n == null ? "" : String(+(n * 100).toFixed(2)));
+  const [postPromoApr, setPostPromoApr] = useState(pct(account.postPromoApr));
+  const [plannedPayment, setPlannedPayment] = useState(account.plannedPayment == null ? "" : String(account.plannedPayment));
+  const [avgSpend, setAvgSpend] = useState(account.avgMonthlySpend == null ? "" : String(account.avgMonthlySpend));
 
   const num = (s: string) => (s.trim() === "" ? null : Number(s));
 
   const save = () => {
-    const isBT = promoKind === "balance_transfer";
+    const isBT = promoKind === "balance_tx_only";
+    const hasPromo = promoKind !== PROMO_NONE;
     update(account.id, {
       owner: owner.trim() || null,
       balance: -(Number(owed) || 0), // stored negative (amount owed)
@@ -742,9 +747,14 @@ function EditLiability({ account }: { account: Account }) {
       minDue: num(minDue),
       dueDay: dueDay.trim() === "" ? null : Math.min(31, Math.max(1, Number(dueDay) || 1)),
       debtClass,
-      promoKind: promoKind === PROMO_NONE ? null : promoKind,
-      promoAprUntil: promoKind === PROMO_NONE ? null : (promoUntil || null),
+      promoKind: hasPromo ? promoKind : null,
+      promoAprUntil: hasPromo ? (promoUntil || null) : null,
       balanceTransferDate: isBT ? (btDate || null) : null,
+      // effective APR now is 0 while a promo is live, else the go-to rate
+      currentApr: hasPromo ? 0 : (postPromoApr.trim() === "" ? null : (Number(postPromoApr) || 0) / 100),
+      postPromoApr: postPromoApr.trim() === "" ? null : (Number(postPromoApr) || 0) / 100,
+      plannedPayment: num(plannedPayment),
+      avgMonthlySpend: num(avgSpend),
     });
     setOpen(false);
     toast.success(`Updated ${account.name}`);
@@ -803,21 +813,31 @@ function EditLiability({ account }: { account: Account }) {
                   <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value={PROMO_NONE}>No promo (standard APR)</SelectItem>
-                    <SelectItem value="purchase">Purchase intro 0%</SelectItem>
-                    <SelectItem value="balance_transfer">Balance transfer 0%</SelectItem>
+                    <SelectItem value="balance_tx_only">Balance transfer only 0%</SelectItem>
+                    <SelectItem value="purchase_only">Purchases only 0%</SelectItem>
+                    <SelectItem value="both">Purchases + transfers 0%</SelectItem>
                   </SelectContent>
                 </Select>
               </EditField>
               {promoKind !== PROMO_NONE && (
-                <EditField label="0% ends" span={promoKind !== "balance_transfer"}>
+                <EditField label="0% ends" span={promoKind !== "balance_tx_only"}>
                   <Input type="date" value={promoUntil} onChange={(e) => setPromoUntil(e.target.value)} className="h-8 text-sm" />
                 </EditField>
               )}
-              {promoKind === "balance_transfer" && (
+              {promoKind === "balance_tx_only" && (
                 <EditField label="Transfer date">
                   <Input type="date" value={btDate} onChange={(e) => setBtDate(e.target.value)} className="h-8 text-sm" />
                 </EditField>
               )}
+              <EditField label="Post-promo APR %">
+                <Input type="number" value={postPromoApr} onChange={(e) => setPostPromoApr(e.target.value)} placeholder="21.74" className="h-8 text-sm" />
+              </EditField>
+              <EditField label="Planned pmt / mo">
+                <Input type="number" value={plannedPayment} onChange={(e) => setPlannedPayment(e.target.value)} placeholder="500" className="h-8 text-sm" />
+              </EditField>
+              <EditField label="Avg spend / mo" span>
+                <Input type="number" value={avgSpend} onChange={(e) => setAvgSpend(e.target.value)} placeholder="0" className="h-8 text-sm" />
+              </EditField>
             </>
           )}
         </div>

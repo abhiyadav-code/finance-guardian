@@ -1300,7 +1300,8 @@
           <!-- PROMINENT + ADD CUSTOM EXPENSE FORM -->
           <div class="custom-exp-box">
             <div style="font-size: 11.5px; font-weight: 700; color: var(--text-primary);">+ Add Custom Expense Category</div>
-            <input id="custom-name" class="text-input" type="text" placeholder="e.g., Home Theater Upgrade, Europe Trip" />
+            <input id="custom-name" class="text-input" type="text" placeholder="e.g., Landscaping, Europe Trip" />
+            <input id="custom-group" class="text-input" list="group-names" type="text" placeholder="Group (optional) — e.g. Home Maintenance" title="Roll this up under a group; new or existing group name" style="margin-top:6px;" />
             <div class="swatch-row">
               <div class="num-input-wrap" style="flex:1;">
                 <span>$</span>
@@ -1829,7 +1830,16 @@
       function buildExpenseSliders() {
         const el = document.getElementById('expense-sliders');
         el.innerHTML = '';
-        state.expenses.forEach(item => {
+        if (!state.collapsedGroups) state.collapsedGroups = {};
+        const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        const groupNames = [...new Set(state.expenses.map(e => (e.group || '').trim()).filter(Boolean))];
+        const dl = document.createElement('datalist');
+        dl.id = 'group-names';
+        dl.innerHTML = groupNames.map(g => `<option value="${esc(g)}"></option>`).join('');
+        el.appendChild(dl);
+
+        // Builds one fully-wired slider card for an expense item.
+        function makeSliderItem(item) {
           const maxVal = Math.max(item.max || 100000, item.amount * 1.5, 50000);
           const div = document.createElement('div');
           div.className = 'slider-item';
@@ -1855,8 +1865,11 @@
               <span id="hint-${item.key}">${fmtMoney(item.amount, 'monthly')}/mo</span>
               <span>${fmtCompact(maxVal, 'annual')}</span>
             </div>
+            <div style="display:flex;align-items:center;gap:5px;margin-top:3px;">
+              <span style="font-size:10px;color:var(--text-muted);flex:none;">⊞ Group</span>
+              <input list="group-names" class="grp-input" data-grp="${item.key}" value="${esc(item.group || '')}" placeholder="— none —" title="Roll this category up under a group (e.g. Home Maintenance)" style="flex:1;min-width:0;font-size:11px;padding:2px 7px;border:1px solid var(--border-subtle);border-radius:5px;background:var(--bg-surface);color:var(--text-primary);" />
+            </div>
           `;
-          el.appendChild(div);
 
           const rng = div.querySelector(`#rng-${item.key}`);
           const num = div.querySelector(`#num-${item.key}`);
@@ -1929,17 +1942,73 @@
               showToast(`Removed "${item.label}"`);
             });
           }
+
+          const grpInput = div.querySelector(`[data-grp="${item.key}"]`);
+          if (grpInput) {
+            grpInput.addEventListener('change', () => {
+              const g = grpInput.value.trim();
+              if (g) item.group = g; else delete item.group;
+              saveState();
+              buildExpenseSliders();
+              updateAll();
+              showToast(g ? `Grouped under "${g}"` : 'Removed from group');
+            });
+          }
+          return div;
+        }
+
+        // Arrange sliders grouped under collapsible headers (first-appearance
+        // order); ungrouped items render individually. Keeps a long list
+        // navigable. Collapse state lives on state.collapsedGroups (session).
+        const order = [];
+        const buckets = {};
+        state.expenses.forEach(item => {
+          const g = (item.group || '').trim();
+          if (g) {
+            if (!buckets[g]) { buckets[g] = []; order.push({ type: 'group', name: g }); }
+            buckets[g].push(item);
+          } else {
+            order.push({ type: 'item', item });
+          }
+        });
+
+        order.forEach(o => {
+          if (o.type === 'item') { el.appendChild(makeSliderItem(o.item)); return; }
+          const items = buckets[o.name];
+          const total = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+          const collapsed = !!state.collapsedGroups[o.name];
+
+          const header = document.createElement('div');
+          header.innerHTML = `
+            <button type="button" class="grp-toggle" aria-expanded="${!collapsed}" title="Expand / collapse group"
+              style="display:flex;align-items:center;gap:7px;width:100%;background:var(--bg-surface,#f8fafc);border:1px solid var(--border-subtle);border-radius:7px;padding:6px 9px;margin:7px 0 3px;cursor:pointer;color:var(--text-primary);font:inherit;text-align:left;">
+              <span style="flex:none;font-size:10px;color:var(--text-muted);transition:transform .15s;transform:${collapsed ? 'none' : 'rotate(90deg)'};">▸</span>
+              <span class="trunc" style="flex:1;min-width:0;font-weight:600;font-size:12px;">${esc(o.name)}</span>
+              <span class="tabular-nums" style="flex:none;font-size:10px;color:var(--text-muted);background:var(--bg-base,transparent);">${items.length} · ${fmtCompact(total, 'annual')}/yr</span>
+            </button>`;
+          el.appendChild(header);
+
+          const body = document.createElement('div');
+          body.style.cssText = 'padding-left:9px;border-left:2px solid var(--border-subtle);margin:0 0 4px 4px;' + (collapsed ? 'display:none;' : '');
+          items.forEach(it => body.appendChild(makeSliderItem(it)));
+          el.appendChild(body);
+
+          header.querySelector('.grp-toggle').addEventListener('click', () => {
+            state.collapsedGroups[o.name] = !state.collapsedGroups[o.name];
+            buildExpenseSliders();
+          });
         });
       }
 
-      function addCustomExpense(name, amount, color) {
+      function addCustomExpense(name, amount, color, group) {
         const cleanName = (name || '').trim();
         const amt = Number(amount);
         if (!cleanName) { showToast('Please enter a category name.'); return; }
         if (Number.isNaN(amt) || amt <= 0) { showToast('Please enter a valid annual amount > $0.'); return; }
+        const cleanGroup = (group || '').trim();
 
         const key = 'custom_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-        state.expenses.push({
+        const item = {
           key,
           label: cleanName,
           shortLabel: cleanName.length > 18 ? cleanName.slice(0, 17) + '…' : cleanName,
@@ -1951,12 +2020,45 @@
           color: color || state.selectedSwatch,
           source: 'Custom Scenario',
           custom: true
-        });
+        };
+        if (cleanGroup) item.group = cleanGroup;
+        state.expenses.push(item);
 
         saveState();
         buildExpenseSliders();
         updateAll();
-        showToast(`Added "${cleanName}" (${fmtMoney(amt, 'annual')}/yr) to Sankey`);
+        showToast(cleanGroup
+          ? `Added "${cleanName}" under "${cleanGroup}" (${fmtMoney(amt, 'annual')}/yr)`
+          : `Added "${cleanName}" (${fmtMoney(amt, 'annual')}/yr) to Sankey`);
+      }
+
+      // Roll outflows up by their optional `group`. Grouped items collapse into a
+      // single summed parent node ("group:<name>", isGroup) that opens a breakdown
+      // of its children when clicked; ungrouped items render individually. Order is
+      // preserved by first appearance. `valueOf` picks the figure (2027 vs 2026).
+      function groupExpenses(valueOf) {
+        const groups = {};
+        const order = [];
+        state.expenses.forEach(d => {
+          const v = valueOf(d);
+          if (!(v > 0)) return;
+          const g = (d.group || '').trim();
+          if (g) {
+            if (!groups[g]) { groups[g] = { value: 0, children: [], color: d.color }; order.push({ type: 'group', name: g }); }
+            groups[g].value += v;
+            groups[g].children.push({ key: d.key, label: d.label, shortLabel: d.shortLabel, value: v, color: d.color });
+          } else {
+            order.push({ type: 'item', d, v });
+          }
+        });
+        return order.map(o => {
+          if (o.type === 'item') {
+            return { key: o.d.key, label: o.d.label, shortLabel: o.d.shortLabel, value: o.v, color: o.d.color, col: 3 };
+          }
+          const g = groups[o.name];
+          const sl = o.name.length > 16 ? o.name.slice(0, 15) + '…' : o.name;
+          return { key: 'group:' + o.name, label: '▸ ' + o.name, shortLabel: '▸ ' + sl, value: g.value, color: g.color, col: 3, isGroup: true, groupName: o.name, children: g.children };
+        });
       }
 
       // =========================================================================
@@ -1990,6 +2092,29 @@
 
         const is2026 = state.view === '2026';
         const use4Col = !is2026 && state.flowMode === 'gross';
+        const expandedName = state.expandedGroup || null;
+
+        // When a group node is expanded, lay its children out in an extra column
+        // to the right of the group node, with ribbons from the group to each
+        // child. Returns the child nodes (also pushed to allNodes/allLinks).
+        function buildGroupDetail(expNode, xDetail) {
+          if (!expNode || !expNode.children || !expNode.children.length) return;
+          expNode.isExpandedParent = true;
+          const kids = expNode.children.slice().sort((a, b) => b.value - a.value);
+          const sum = kids.reduce((s, k) => s + k.value, 0) || 1;
+          let off = expNode.y0;
+          kids.forEach(k => {
+            const h = Math.max(5, (k.value / sum) * expNode.h);
+            const node = {
+              key: k.key, label: k.label, shortLabel: k.shortLabel, value: k.value,
+              color: k.color, col: 4, isDetail: true,
+              x0: xDetail, x1: xDetail + nodeW, y0: off, y1: off + h, h
+            };
+            allNodes.push(node);
+            allLinks.push({ source: expNode, target: node, value: k.value, sy0: off, sy1: off + h, ty0: off, ty1: off + h, color: k.color, focusKey: k.key });
+            off += h;
+          });
+        }
 
         const isNarrow = width < 760;
         const isCompact = height < 520;
@@ -2013,12 +2138,17 @@
           // ----------------- 4-COLUMN FULL GROSS-TO-NET SANKEY -----------------
           const leftMargin = isNarrow ? 12 : Math.min(200, Math.max(145, width * 0.17));
           const rightMargin = isNarrow ? 12 : Math.min(210, Math.max(150, width * 0.18));
-          const usableW = Math.max(220, width - leftMargin - rightMargin - nodeW);
+          // Reserve a detail column on the right when a group is expanded.
+          const detailOn = !isNarrow && !!expandedName &&
+            groupExpenses(d => d.amount).some(it => it.isGroup && it.groupName === expandedName);
+          const detailW = detailOn ? Math.min(190, Math.max(130, width * 0.16)) : 0;
+          const usableW = Math.max(220, width - leftMargin - rightMargin - nodeW - detailW);
 
           const x0 = leftMargin;
           const x1 = leftMargin + usableW * 0.30;
           const x2 = leftMargin + usableW * 0.62;
           const x3 = leftMargin + usableW;
+          const xDetail = x3 + detailW;
 
           const col1Items = state.income.filter(d => d.gross > 0).map(d => ({
             key: d.key, label: d.label, shortLabel: d.shortLabel, value: d.gross, color: d.color, col: 0
@@ -2035,9 +2165,7 @@
           if (m.surplus > 0) {
             col4Items.push({ key: 'investable_surplus', label: 'Investable Surplus', shortLabel: 'Surplus', value: m.surplus, color: '#10b981', col: 3, isSurplus: true });
           }
-          state.expenses.filter(d => d.amount > 0).forEach(d => {
-            col4Items.push({ key: d.key, label: d.label, shortLabel: d.shortLabel, value: d.amount, color: d.color, col: 3 });
-          });
+          col4Items.push(...groupExpenses(d => d.amount));
 
           const maxItems = Math.max(col1Items.length, col3Items.length, col4Items.length);
           const availH = Math.max(140, innerH - gap * Math.max(0, maxItems - 1));
@@ -2095,13 +2223,20 @@
             });
           }
 
+          if (detailOn) buildGroupDetail(c4Nodes.find(n => n.isGroup && n.groupName === expandedName), xDetail);
+
           allNodes.push(...c1Nodes, grossNode, ...c3Nodes, ...c4Nodes);
 
         } else {
           // ----------------- 3-COLUMN NET CASH FLOW ONLY SANKEY -----------------
           const sideMargin = isNarrow ? 14 : Math.min(220, Math.max(155, width * 0.21));
+          // Reserve a detail column on the right when a group is expanded.
+          const detailOn = !isNarrow && !!expandedName &&
+            groupExpenses(d => is2026 ? (d.val2026 || 0) : d.amount).some(it => it.isGroup && it.groupName === expandedName);
+          const detailW = detailOn ? Math.min(205, Math.max(140, width * 0.2)) : 0;
           const xLeft = sideMargin;
-          const xRight = width - sideMargin - nodeW;
+          const xDetail = width - sideMargin - nodeW;
+          const xRight = xDetail - detailW;
           const xCenter = (xLeft + xRight) / 2;
 
           const totalInc = is2026 ? m.inc2026 : m.netTakeHome;
@@ -2120,10 +2255,7 @@
 
           const rightItems = [];
           if (sur > 0) rightItems.push({ key: 'investable_surplus', label: 'Investable Surplus', shortLabel: 'Surplus', value: sur, color: '#10b981', col: 3, isSurplus: true });
-          state.expenses.forEach(d => {
-            const v = is2026 ? (d.val2026 || 0) : d.amount;
-            if (v > 0) rightItems.push({ key: d.key, label: d.label, shortLabel: d.shortLabel, value: v, color: d.color, col: 3 });
-          });
+          rightItems.push(...groupExpenses(d => is2026 ? (d.val2026 || 0) : d.amount));
 
           const maxC = Math.max(leftItems.length, rightItems.length);
           const availH = Math.max(140, innerH - gap * Math.max(0, maxC - 1));
@@ -2162,6 +2294,8 @@
             allLinks.push({ source: cNode, target: tgt, value: tgt.value, sy0: offR, sy1: offR + lh, ty0: tgt.y0, ty1: tgt.y1, color: tgt.color, focusKey: tgt.key });
             offR += lh;
           });
+
+          if (detailOn) buildGroupDetail(rNodes.find(n => n.isGroup && n.groupName === expandedName), xDetail);
 
           allNodes.push(...lNodes, cNode, ...rNodes);
         }
@@ -2230,7 +2364,18 @@
           rect.addEventListener('mouseenter', (e) => { setHighlight(n.key); showTooltip(e, n.label, n.value, baseDenominator, use4Col ? '% of Gross:' : '% of Net:'); });
           rect.addEventListener('mousemove', positionTooltip);
           rect.addEventListener('mouseleave', () => { setHighlight(null); hideTooltip(); });
-          rect.addEventListener('click', () => openInspector(n.key, m));
+          rect.addEventListener('click', () => {
+            if (n.isGroup) {
+              // Toggle the fourth-column breakdown in place. No drawer — the drawer
+              // would slide over the right side and hide the very column we expand.
+              state.expandedGroup = (state.expandedGroup === n.groupName) ? null : n.groupName;
+              state.selectedKey = n.key;
+              hideTooltip();
+              renderSankey(m);
+            } else {
+              openInspector(n.key, m);
+            }
+          });
           nodeG.appendChild(rect);
           nodeEls.push({ el: rect, data: n });
 
@@ -2258,8 +2403,10 @@
           } else {
             // Leftmost (col 0) or Rightmost (col 3)
             const isLeft = n.col === 0;
-            const tx = isNarrow ? (isLeft ? n.x1 + 6 : n.x0 - 6) : (isLeft ? n.x0 - 10 : n.x1 + 10);
-            const anchor = isNarrow ? (isLeft ? 'start' : 'end') : (isLeft ? 'end' : 'start');
+            // An expanded group's label moves left so it clears the detail column + ribbons on its right.
+            const labelLeft = isLeft || n.isExpandedParent;
+            const tx = isNarrow ? (isLeft ? n.x1 + 6 : n.x0 - 6) : (labelLeft ? n.x0 - 10 : n.x1 + 10);
+            const anchor = isNarrow ? (isLeft ? 'start' : 'end') : (labelLeft ? 'end' : 'start');
             const nameTxt = isNarrow ? n.shortLabel : n.label;
 
             if (n.h < 22) {
@@ -2367,7 +2514,23 @@
         const incStream = state.income.find(d => d.key === key);
         const expStream = state.expenses.find(d => d.key === key);
 
-        if (key === 'tax_fed_ca') {
+        if (key.startsWith('group:')) {
+          // Roll-up group node → show the categories inside it.
+          const gname = key.slice(6);
+          const is2026v = state.view === '2026';
+          const valOf = d => is2026v ? (d.val2026 || 0) : d.amount;
+          const kids = state.expenses.filter(d => (d.group || '').trim() === gname).slice().sort((a, b) => valOf(b) - valOf(a));
+          const total = kids.reduce((s, d) => s + valOf(d), 0);
+          titleEl.textContent = gname;
+          annualVal = total;
+          badges = ['Group', `${kids.length} ${kids.length === 1 ? 'category' : 'categories'}`];
+          const srImpact = m.netTakeHome > 0 ? (total / m.netTakeHome) * 100 : 0;
+          calloutCls = 'audit-callout verified';
+          callout = `Rolled-up group of ${kids.length} ${kids.length === 1 ? 'category' : 'categories'} — ${srImpact.toFixed(1)}% of Net Take-Home Cash. Edit the individual pieces in the left panel.`;
+          tblTitle.textContent = 'Categories in this group';
+          rowsHtml = kids.map(d => `<tr><td><span class="dot" style="background:${d.color};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;"></span>${d.label}</td><td class="num tabular-nums"><strong>${fmtMoney(valOf(d), 'annual')}</strong></td><td class="num tabular-nums">${fmtMoney(valOf(d), 'monthly')}</td></tr>`).join('');
+          rowsHtml += `<tr style="background:var(--bg-subtle);"><td><strong>Group total</strong></td><td class="num tabular-nums"><strong>${fmtMoney(total, 'annual')}</strong></td><td class="num tabular-nums"><strong>${fmtMoney(total, 'monthly')}</strong></td></tr>`;
+        } else if (key === 'tax_fed_ca') {
           titleEl.textContent = 'Federal & California State Income Taxes';
           annualVal = m.fedAndCaTax;
           badges = ['2027 IRS/CA Tax Engine', 'MFJ • California'];
@@ -2574,9 +2737,11 @@
       document.getElementById('btn-add-custom').addEventListener('click', () => {
         const nameEl = document.getElementById('custom-name');
         const amtEl = document.getElementById('custom-amt');
-        addCustomExpense(nameEl.value, amtEl.value, state.selectedSwatch);
+        const grpEl = document.getElementById('custom-group');
+        addCustomExpense(nameEl.value, amtEl.value, state.selectedSwatch, grpEl.value);
         nameEl.value = '';
         amtEl.value = '';
+        grpEl.value = '';
       });
 
       document.querySelectorAll('.quick-pill').forEach(btn => {

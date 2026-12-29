@@ -40,3 +40,7 @@ server/.env*
 
 # Gordon advisor specs + feeds contain real financial figures — keep out of the public repo
 specs/
+
+# Python
+__pycache__/
+*.pyc

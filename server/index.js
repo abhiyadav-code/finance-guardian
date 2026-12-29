@@ -6,6 +6,7 @@
 // Run: npm run server   (dev)  or  npm start  (build + serve on one port)
 import express from "express";
 import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as store from "./db.js";
@@ -13,6 +14,7 @@ import * as plaid from "./plaid.js";
 import { computeBrief } from "./brief.js";
 import { aiConfigured, suggestBudgetCuts } from "./ai.js";
 import * as gordon from "./gordon.js";
+import { importMonarchCsv, importMonarchRows } from "./monarch.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
@@ -20,7 +22,7 @@ const BASE_PATH = process.env.BASE_PATH || "/finance-guardian";
 const INSTANCE = process.env.FG_INSTANCE || "local";
 
 const app = express();
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "16mb" })); // Monarch CSV/rows imports can be large
 
 // Permissive CORS so the Vite dev server (different port) can talk to us.
 // In single-process production mode this is same-origin and a no-op.
@@ -60,6 +62,55 @@ api.post("/transactions/:id/recategorize", wrap((req, res) => {
   const found = store.recategorize(req.params.id, category);
   if (!found) return res.status(404).json({ error: "transaction not found" });
   ok(res);
+}));
+
+// Import a Monarch Money "Transactions" CSV export. Body: { csv: "<file text>",
+// supersede?: boolean }. Makes Monarch authoritative for its date range.
+api.post("/monarch/import", wrap((req, res) => {
+  const { csv, supersede } = req.body ?? {};
+  if (typeof csv !== "string" || !csv.trim()) return res.status(400).json({ error: "csv (string) required" });
+  const result = importMonarchCsv(csv, { supersede: supersede !== false });
+  if (!result.ok) return res.status(400).json(result);
+  res.json(result);
+}));
+
+// Import pre-normalized Monarch rows pulled over the GraphQL API by
+// scripts/monarch_sync.py. Body: { rows: [{id,date,merchant,category,account,
+// amount,pending}], supersede?: boolean }. Same importer as the CSV path.
+api.post("/monarch/import-rows", wrap((req, res) => {
+  const { rows, supersede } = req.body ?? {};
+  if (!Array.isArray(rows) || !rows.length) return res.status(400).json({ error: "rows (non-empty array) required" });
+  const result = importMonarchRows(rows, { supersede: supersede !== false });
+  if (!result.ok) return res.status(400).json(result);
+  res.json(result);
+}));
+
+// One-click "Sync from Monarch": run scripts/monarch_sync.py, which pulls over
+// the Monarch GraphQL API and imports via /monarch/import-rows. Needs a saved
+// session (authenticate once from a terminal); otherwise returns no_session.
+api.post("/monarch/sync", wrap((req, res) => {
+  const { start, end, supersede } = req.body ?? {};
+  const repoRoot = join(__dirname, "..");
+  const script = join(repoRoot, "scripts", "monarch_sync.py");
+  const args = ["-I", script, "--non-interactive"];
+  const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (isDate(start)) args.push("--start", start);
+  if (isDate(end)) args.push("--end", end);
+  if (supersede === false) args.push("--no-supersede");
+  execFile("python3", args, { cwd: repoRoot, timeout: 180000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const log = `${stdout || ""}${stderr || ""}`.trim();
+    if (err) {
+      const noSession = /NO_SESSION/.test(log);
+      const missingLib = /No module named|not installed/.test(log);
+      // 409 for user-actionable preconditions (log in / install), 500 for real faults.
+      return res.status(noSession || missingLib ? 409 : 500).json({
+        ok: false,
+        error: noSession ? "no_session" : missingLib ? "missing_dependency" : "sync_failed",
+        log: log.slice(-4000),
+      });
+    }
+    res.json({ ok: true, log: log.slice(-4000) });
+  });
 }));
 
 api.post("/institutions", wrap((req, res) => {

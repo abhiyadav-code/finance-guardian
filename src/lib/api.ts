@@ -141,6 +141,9 @@ export type Api = {
   updatePlanned: (id: string, patch: Partial<import("./cashflow-data").PlannedItem>) => Promise<unknown>;
   deletePlanned: (id: string) => Promise<unknown>;
   budgetSuggest: (goal: string) => Promise<{ source: "ai" | "heuristic"; suggestions: BudgetSuggestion[] }>;
+  // Monarch Money sync
+  monarchSync: (opts?: { start?: string; end?: string; supersede?: boolean }) => Promise<{ ok: boolean; log: string; error?: string }>;
+  monarchImportCsv: (csv: string, supersede?: boolean) => Promise<{ ok: boolean; imported: number; accountsCreated: number; categoriesFiled: number; superseded: number; dateRange: [string, string]; error?: string }>;
   // Gordon advisor bridge + goals
   gordonSync: () => Promise<{ ingested: number; note?: string }>;
   reactToRecommendation: (id: string, action: "accept" | "dismiss" | "modify", userNote?: string | null) => Promise<unknown>;
@@ -167,6 +170,8 @@ const liveApi: Api = {
     req("POST", "/budgets", { category, amount }),
   addCategory: (name, parent = null) => req("POST", "/categories", { name, parent }),
   setCategoryParent: (name, parent) => req("PATCH", `/categories/${encodeURIComponent(name)}`, { parent }),
+  monarchSync: (opts = {}) => req("POST", "/monarch/sync", opts),
+  monarchImportCsv: (csv, supersede = true) => req("POST", "/monarch/import", { csv, supersede }),
   gordonSync: () => req("POST", "/gordon/sync"),
   reactToRecommendation: (id, action, userNote = null) => req("POST", `/gordon/recommendations/${encodeURIComponent(id)}/react`, { action, userNote }),
   updateGoal: (id, patch) => req("PATCH", `/goals/${encodeURIComponent(id)}`, patch),
@@ -308,6 +313,8 @@ const demoApi: Api = {
     }
     return { payments: months, balances };
   },
+  monarchSync: async () => ({ ok: false, log: "", error: "demo" }),
+  monarchImportCsv: async () => ({ ok: false, imported: 0, accountsCreated: 0, categoriesFiled: 0, superseded: 0, dateRange: ["", ""] as [string, string], error: "demo" }),
   gordonSync: async () => ({ ingested: 0, note: "demo" }),
   reactToRecommendation: async () => ({ ok: true }),
   updateGoal: async () => ({ ok: true }),

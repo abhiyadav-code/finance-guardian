@@ -6,6 +6,7 @@ import {
   Pencil, Plus, Trash2, PenLine, Info,
 } from "lucide-react";
 import { TopBar } from "@/components/finance/TopBar";
+import { MonarchSync } from "@/components/MonarchSync";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -109,9 +110,12 @@ const Accounts = () => {
               or add one Plaid can't reach (like a 529) and track its balance over time.
             </p>
           </div>
-          <Button onClick={() => setAddOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90">
-            <Plus className="mr-1.5 h-4 w-4" /> Add account
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MonarchSync />
+            <Button onClick={() => setAddOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90">
+              <Plus className="mr-1.5 h-4 w-4" /> Add account
+            </Button>
+          </div>
         </div>
 
         {/* Owner filter + sort */}
